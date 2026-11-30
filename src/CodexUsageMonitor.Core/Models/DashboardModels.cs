@@ -30,6 +30,7 @@ public sealed record ResetCreditSnapshot(
 
 public sealed record QuotaSnapshot(
     QuotaBucketSnapshot? General,
+    // Legacy storage slot; current collection and dashboard application always leave it null.
     QuotaBucketSnapshot? Spark,
     int? ResetCreditCount,
     bool ResetCreditDetailsComplete,
@@ -85,7 +86,57 @@ public sealed record TokenUsageEvent(
     long CachedInputTokens,
     long OutputTokens,
     long ReasoningTokens,
-    long TotalTokens);
+    long TotalTokens)
+{
+    internal string? SessionHash { get; init; }
+    public string? SessionCode { get; init; }
+    public UsageObservationKind ObservationKind { get; init; }
+    internal UsageFields ReportedFields { get; init; } = UsageFields.All;
+    public bool HasInputTokens => ReportedFields.HasFlag(UsageFields.Input);
+    public bool HasCachedInputTokens => ReportedFields.HasFlag(UsageFields.CachedInput);
+    public bool HasOutputTokens => ReportedFields.HasFlag(UsageFields.Output);
+    public bool HasReasoningTokens => ReportedFields.HasFlag(UsageFields.Reasoning);
+    internal bool HasCostBreakdown => HasInputTokens && (InputTokens == 0 || HasCachedInputTokens) && HasOutputTokens;
+    public double? CacheHitPercent => HasInputTokens && HasCachedInputTokens && InputTokens > 0
+        ? 100.0 * CachedInputTokens / InputTokens
+        : null;
+
+    internal CompletedRolloutTurn? CompletedTurn { get; init; }
+    public bool HasCompletedTurn => CompletedTurn is not null;
+    public long? TurnOutputTokens => CompletedTurn?.OutputTokens;
+    public double? TurnDurationSeconds => CompletedTurn?.DurationSeconds;
+    public double? TurnFirstModelTokenSeconds => CompletedTurn?.FirstModelTokenSeconds;
+    public double? TurnOutputTokensPerSecond => TurnDurationSeconds > 0 ? TurnOutputTokens / TurnDurationSeconds : null;
+}
+
+public sealed record CompletedRolloutTurn(
+    string TurnKey, string EventKey, long? OutputTokens, double? DurationSeconds, double? FirstModelTokenSeconds);
+
+[Flags]
+internal enum UsageFields
+{
+    None = 0, Input = 1, CachedInput = 2, Output = 4, Reasoning = 8,
+    All = Input | CachedInput | Output | Reasoning
+}
+
+public enum UsageObservationKind
+{
+    Unknown,
+    CumulativeBaseline,
+    IntervalDelta,
+    SingleReport
+}
+
+public sealed record RequestFilter(
+    DateOnly? StartDate = null,
+    DateOnly? EndDate = null,
+    string? SessionCode = null,
+    string? Model = null);
+
+public sealed record RequestCursor(DateTimeOffset TimestampUtc, string EventKey);
+public sealed record RequestUsageRow(TokenUsageEvent Usage, TokenPrice? Price, decimal? EstimatedCostUsd);
+public sealed record RequestPage(IReadOnlyList<RequestUsageRow> Rows, RequestCursor? NextCursor);
+public sealed record RequestFilterOptions(IReadOnlyList<string> SessionCodes, IReadOnlyList<string> Models, bool HasUnlinked);
 
 public sealed record TokenPrice(
     string Model,
@@ -109,6 +160,11 @@ public sealed record ModelUsageSummary(
     long TotalTokens,
     decimal? EstimatedCostUsd)
 {
+    public long PricedTokens { get; init; } = EstimatedCostUsd.HasValue ? TotalTokens : 0;
+    internal decimal? CacheSavingsUsd { get; init; }
+    internal decimal? CostWithoutCachingUsd { get; init; }
+    public bool IncompleteCacheDetails { get; init; }
+    public double? ReportedCacheHitPercent => !IncompleteCacheDetails && InputTokens > 0 ? CacheHitPercent : null;
     public double CacheHitPercent => InputTokens <= 0
         ? 0
         : Math.Clamp((double)CachedInputTokens / InputTokens * 100, 0, 100);
@@ -120,6 +176,12 @@ public sealed record TokenComposition(
     long VisibleOutputTokens,
     long ReasoningTokens)
 {
+    internal bool InputBreakdownKnown { get; init; } = true;
+    internal bool OutputBreakdownKnown { get; init; } = true;
+    public long? ReportedUncachedInput => InputBreakdownKnown ? UncachedInputTokens : null;
+    public long? ReportedCachedInput => InputBreakdownKnown ? CachedInputTokens : null;
+    public long? ReportedVisibleOutput => OutputBreakdownKnown ? VisibleOutputTokens : null;
+    public long? ReportedReasoning => OutputBreakdownKnown ? ReasoningTokens : null;
     public long TotalTokens
     {
         get
@@ -151,7 +213,15 @@ public sealed record UsageAggregation(
     decimal? EstimatedCacheSavingsUsd,
     double CacheHitPercent)
 {
+    public long PricedTokens => Services.UsageCalculator.SaturatingSum(Models.Select(model => model.PricedTokens));
     public decimal? EstimatedCostWithoutCachingUsd { get; init; }
+    internal bool IncompleteCacheDetails { get; init; }
+    public double? ReportedCacheHitPercent => !IncompleteCacheDetails
+        && (Composition.UncachedInputTokens > 0 || Composition.CachedInputTokens > 0) ? CacheHitPercent : null;
+    public int ObservationCount { get; init; }
+    public int ConfirmedTurnCount { get; init; }
+    public int MeasuredTurnCount { get; init; }
+    public double? WeightedTurnOutputTokensPerSecond { get; init; }
 }
 
 public enum ResetHistoryKind

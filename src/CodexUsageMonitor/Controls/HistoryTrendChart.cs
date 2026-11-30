@@ -38,6 +38,8 @@ public sealed class HistoryTrendChart : Control
     private int _selectedIndex = -1;
     private Rect _tipBounds = Rect.Empty;
 
+    public event Action<DateOnly>? DateInvoked;
+
     public HistoryTrendChart()
     {
         Focusable = true;
@@ -72,27 +74,50 @@ public sealed class HistoryTrendChart : Control
         _tipBounds = Rect.Empty;
         if (Data is null || _days.Length == 0 || ActualWidth < 150 || ActualHeight < 100) return;
 
-        var plot = new Rect(72, 28, ActualWidth - 84, ActualHeight - 78);
+        var plot = new Rect(60, 28, ActualWidth - 82, ActualHeight - 78);
+        var gridLeft = 32d;
         var span = Data.End.DayNumber - Data.Start.DayNumber;
-        var maximum = Math.Max(1d, _days.Max(day => (double)day.Tokens));
+        var highest = Math.Max(1d, _days.Max(day => (double)day.Tokens));
+        var stepOrder = Math.Pow(10, Math.Floor(Math.Log10(highest / 3)));
+        var maximum = 3 * Math.Ceiling(highest / (3 * stepOrder)) * stepOrder;
         _points = _days.Select(day => new Point(
             span == 0 ? plot.Left + plot.Width / 2 : plot.Left + (day.Date.DayNumber - Data.Start.DayNumber) / (double)span * plot.Width,
             plot.Bottom - day.Tokens / maximum * plot.Height)).ToArray();
 
-        DrawText(dc, "Tokens", new Point(0, 0), Foreground);
-        for (var tick = 0; tick <= 2; tick++)
+        var allDateTicks = span is > 0 and <= 7 && plot.Width / span >= 35;
+        for (var tick = 0; tick <= 3; tick++)
         {
-            var y = plot.Bottom - plot.Height * tick / 2;
-            dc.DrawLine(new Pen(GridBrush, 1), new Point(plot.Left, y), new Point(plot.Right, y));
-            var label = Text(AxisValue(maximum * tick / 2), Foreground);
-            dc.DrawText(label, new Point(plot.Left - label.Width - 10, y - label.Height / 2));
+            var y = plot.Bottom - plot.Height * tick / 3;
+            dc.DrawLine(new Pen(GridBrush, 1), new Point(gridLeft, y), new Point(plot.Right, y));
+            var label = Text(AxisValue(maximum * tick / 3), Foreground);
+            dc.DrawText(label, new Point(Math.Max(0, gridLeft - label.Width - 6), y - label.Height / 2));
         }
-        DrawDate(Data.Start, span == 0 ? plot.Left + plot.Width / 2 : plot.Left);
-        if (span > 0) DrawDate(Data.End, plot.Right);
-        if (span > 1 && plot.Width >= 280)
+        if (allDateTicks)
         {
-            var middle = Data.Start.AddDays(span / 2);
-            DrawDate(middle, plot.Left + (middle.DayNumber - Data.Start.DayNumber) / (double)span * plot.Width);
+            var reported = _days.Select(day => day.Date).ToHashSet();
+            for (var offset = 0; offset <= span; offset++)
+            {
+                var day = Data.Start.AddDays(offset);
+                var x = plot.Left + plot.Width * offset / span;
+                DrawDate(day, x);
+                if (reported.Contains(day)) continue;
+                var width = Math.Min(37, plot.Width / span * .7);
+                dc.PushOpacity(.35);
+                dc.DrawRectangle(GridBrush, null, new Rect(x - width / 2, plot.Top, width, plot.Height));
+                dc.Pop();
+                var missing = Text(IsEnglish ? "Missing" : "未返回", Foreground);
+                dc.DrawText(missing, new Point(x - missing.Width / 2, plot.Top + (plot.Height - missing.Height) / 2));
+            }
+        }
+        else
+        {
+            DrawDate(Data.Start, span == 0 ? plot.Left + plot.Width / 2 : plot.Left);
+            if (span > 0) DrawDate(Data.End, plot.Right);
+            if (span > 1 && plot.Width >= 280)
+            {
+                var middle = Data.Start.AddDays(span / 2);
+                DrawDate(middle, plot.Left + (middle.DayNumber - Data.Start.DayNumber) / (double)span * plot.Width);
+            }
         }
 
         var linePen = new Pen(LineBrush, 2) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
@@ -110,7 +135,7 @@ public sealed class HistoryTrendChart : Control
                     for (var index = first; index <= last; index++) context.LineTo(_points[index], true, false);
                     context.LineTo(new Point(_points[last].X, plot.Bottom), true, false);
                 }
-                dc.PushOpacity(0.10);
+                dc.PushOpacity(0.04);
                 dc.DrawGeometry(LineBrush, null, area);
                 dc.Pop();
                 var line = new StreamGeometry();
@@ -123,7 +148,20 @@ public sealed class HistoryTrendChart : Control
             }
             first = last + 1;
         }
-        foreach (var point in _points) dc.DrawEllipse(LineBrush, null, point, 3, 3);
+        foreach (var point in _points)
+        {
+            dc.DrawEllipse(LineBrush, null, point, 3.7, 3.7);
+            dc.DrawEllipse(null, new Pen(TipSurface, 1.4), point, 1.7, 1.7);
+        }
+        if (allDateTicks)
+        {
+            for (var i = 0; i < _days.Length; i++)
+            {
+                if (_days[i].Tokens != 0 && i != _days.Length - 1) continue;
+                var label = Text(AxisValue(_days[i].Tokens), Foreground);
+                dc.DrawText(label, new Point(Math.Clamp(_points[i].X - label.Width / 2, 0, Math.Max(0, ActualWidth - label.Width)), _points[i].Y - label.Height - 5));
+            }
+        }
         if (_selectedIndex >= 0 && _selectedIndex < _points.Length)
         {
             var point = _points[_selectedIndex];
@@ -133,7 +171,7 @@ public sealed class HistoryTrendChart : Control
 
         void DrawDate(DateOnly date, double x)
         {
-            var format = Data.Start.Year == Data.End.Year ? IsEnglish ? "MMM d" : "M月d日" : "yyyy-MM-dd";
+            var format = Data.Start.Year == Data.End.Year ? "M/d" : "yyyy-MM-dd";
             var label = Text(date.ToString(format, Culture), Foreground);
             dc.DrawText(label, new Point(Math.Clamp(x - label.Width / 2, 0, Math.Max(0, ActualWidth - label.Width)), plot.Bottom + 10));
         }
@@ -159,7 +197,7 @@ public sealed class HistoryTrendChart : Control
     private FormattedText Text(string text, Brush brush) => new(text, Culture, FlowDirection.LeftToRight,
         new Typeface(FontFamily, FontStyle, FontWeight, FontStretch), FontSize, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
     private void DrawText(DrawingContext dc, string text, Point position, Brush brush) => dc.DrawText(Text(text, brush), position);
-    private static string AxisValue(double value) => value switch
+    private string AxisValue(double value) => !IsEnglish && value >= 10000 ? $"{value / 10000d:0.##}万" : value switch
     {
         >= 1e12 => value.ToString("0.#E+0", CultureInfo.InvariantCulture),
         >= 1e9 => (value / 1e9).ToString("0.#", CultureInfo.InvariantCulture) + "B",
@@ -189,12 +227,27 @@ public sealed class HistoryTrendChart : Control
         InvalidateVisual();
     }
 
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonUp(e);
+        var point = HitPoint(e.GetPosition(this));
+        if (point < 0) return;
+        DateInvoked?.Invoke(_days[point].Date);
+        e.Handled = true;
+    }
+
     protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); SelectPoint(HitPoint(e.GetPosition(this))); }
     protected override void OnMouseLeave(MouseEventArgs e) { base.OnMouseLeave(e); if (!IsKeyboardFocusWithin) SelectPoint(-1); }
     protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e) { base.OnGotKeyboardFocus(e); if (_days.Length > 0) SelectPoint(0); }
     protected override void OnLostKeyboardFocus(KeyboardFocusChangedEventArgs e) { base.OnLostKeyboardFocus(e); SelectPoint(-1); }
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (e.Key == Key.Enter && _selectedIndex >= 0 && _selectedIndex < _days.Length)
+        {
+            DateInvoked?.Invoke(_days[_selectedIndex].Date);
+            e.Handled = true;
+            return;
+        }
         if (_days.Length > 0)
         {
             var index = e.Key switch

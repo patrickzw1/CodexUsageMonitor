@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using CodexUsageMonitor.Core.Models;
 using Microsoft.Data.Sqlite;
@@ -68,9 +69,21 @@ public sealed class UsageHistoryRepository(string databasePath)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(DatabasePath)!);
         await using var connection = await OpenAsync(cancellationToken);
+        using var journal = connection.CreateCommand();
+        journal.CommandText = "PRAGMA journal_mode=WAL";
+        await journal.ExecuteNonQueryAsync(cancellationToken);
+        await using var schema = await connection.BeginTransactionAsync(cancellationToken);
+        using var detect = connection.CreateCommand();
+        detect.Transaction = (SqliteTransaction)schema;
+        detect.CommandText = "SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%')";
+        var freshInstall = (long)(await detect.ExecuteScalarAsync(cancellationToken))! == 1;
         var command = connection.CreateCommand();
+        command.Transaction = (SqliteTransaction)schema;
         command.CommandText = """
-            PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS usage_sessions (
+                session_number INTEGER PRIMARY KEY,
+                session_hash TEXT NOT NULL UNIQUE
+            );
             CREATE TABLE IF NOT EXISTS usage_sources (
                 source_id TEXT PRIMARY KEY,
                 file_length INTEGER NOT NULL,
@@ -90,6 +103,10 @@ public sealed class UsageHistoryRepository(string databasePath)
                 output_tokens INTEGER NOT NULL,
                 reasoning_tokens INTEGER NOT NULL,
                 total_tokens INTEGER NOT NULL,
+                session_number INTEGER,
+                observation_kind INTEGER NOT NULL DEFAULT 0,
+                reported_fields INTEGER,
+                turn_summary_json TEXT,
                 PRIMARY KEY (source_id, event_key)
             );
             CREATE INDEX IF NOT EXISTS idx_usage_events_timestamp ON usage_events(timestamp_utc);
@@ -104,7 +121,17 @@ public sealed class UsageHistoryRepository(string databasePath)
                 output_tokens INTEGER NOT NULL,
                 reasoning_tokens INTEGER NOT NULL,
                 total_tokens INTEGER NOT NULL,
+                session_hash TEXT,
+                observation_kind INTEGER NOT NULL DEFAULT 0,
+                reported_fields INTEGER,
                 PRIMARY KEY (rebuild_id, source_id, event_key)
+            );
+            CREATE TABLE IF NOT EXISTS usage_turns_staging (
+                rebuild_id TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                event_key TEXT NOT NULL,
+                summary_json TEXT NOT NULL,
+                PRIMARY KEY (source_id, rebuild_id, event_key)
             );
             CREATE TABLE IF NOT EXISTS quota_snapshots (
                 captured_at TEXT PRIMARY KEY,
@@ -145,6 +172,8 @@ public sealed class UsageHistoryRepository(string databasePath)
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+            INSERT OR IGNORE INTO app_settings(key, value)
+                SELECT 'dark_mode_enabled', 'True' WHERE $fresh;
             CREATE TABLE IF NOT EXISTS official_usage_summary (
                 singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
                 lifetime_tokens INTEGER,
@@ -159,7 +188,9 @@ public sealed class UsageHistoryRepository(string databasePath)
                 captured_at TEXT NOT NULL
             );
             """;
+        command.Parameters.AddWithValue("$fresh", freshInstall);
         await command.ExecuteNonQueryAsync(cancellationToken);
+        await schema.CommitAsync(cancellationToken);
         await EnsureColumnAsync(connection, "usage_sources", "parser_checkpoint_json", "TEXT", cancellationToken);
         await EnsureColumnAsync(connection, "usage_sources", "processed_fingerprint", "TEXT", cancellationToken);
         await EnsureColumnAsync(connection, "usage_sources", "file_identity", "TEXT", cancellationToken);
@@ -169,9 +200,24 @@ public sealed class UsageHistoryRepository(string databasePath)
         await EnsureColumnAsync(connection, "quota_snapshots", "general_weekly_captured_at", "TEXT", cancellationToken);
         await EnsureColumnAsync(connection, "quota_snapshots", "spark_captured_at", "TEXT", cancellationToken);
         await EnsureColumnAsync(connection, "quota_snapshots", "reset_credits_captured_at", "TEXT", cancellationToken);
+        await EnsureColumnAsync(connection, "usage_events", "session_number", "INTEGER", cancellationToken);
+        await EnsureColumnAsync(connection, "usage_events", "turn_summary_json", "TEXT", cancellationToken);
+        await EnsureColumnAsync(connection, "usage_events_staging", "session_hash", "TEXT", cancellationToken);
+        foreach (var table in new[] { "usage_events", "usage_events_staging" })
+        {
+            await EnsureColumnAsync(connection, table, "observation_kind", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+            await EnsureColumnAsync(connection, table, "reported_fields", "INTEGER", cancellationToken);
+        }
 
         var cleanup = connection.CreateCommand();
-        cleanup.CommandText = "DELETE FROM usage_events_staging";
+        cleanup.CommandText = """
+            CREATE INDEX IF NOT EXISTS idx_usage_page ON usage_events(timestamp_utc DESC, event_key DESC);
+            CREATE INDEX IF NOT EXISTS idx_usage_model_page ON usage_events(model, timestamp_utc DESC, event_key DESC);
+            CREATE INDEX IF NOT EXISTS idx_usage_session_page ON usage_events(session_number, timestamp_utc DESC, event_key DESC);
+            CREATE INDEX IF NOT EXISTS idx_usage_copy ON usage_events(event_key, observation_kind DESC, session_number DESC, (turn_summary_json IS NOT NULL) DESC, total_tokens DESC, source_id);
+            DELETE FROM usage_events_staging;
+            DELETE FROM usage_turns_staging;
+            """;
         await cleanup.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -217,7 +263,7 @@ public sealed class UsageHistoryRepository(string databasePath)
     {
         await using var connection = await OpenAsync(cancellationToken);
         var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM usage_events_staging WHERE source_id = $source";
+        command.CommandText = "DELETE FROM usage_events_staging WHERE source_id = $source; DELETE FROM usage_turns_staging WHERE source_id = $source";
         command.Parameters.AddWithValue("$source", sourceId);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
@@ -242,8 +288,8 @@ public sealed class UsageHistoryRepository(string databasePath)
             insert.CommandText = """
                 INSERT OR IGNORE INTO usage_events_staging (
                     rebuild_id, source_id, event_key, timestamp_utc, model, input_tokens,
-                    cached_input_tokens, output_tokens, reasoning_tokens, total_tokens)
-                VALUES ($rebuild, $source, $event, $timestamp, $model, $input, $cached, $output, $reasoning, $total)
+                    cached_input_tokens, output_tokens, reasoning_tokens, total_tokens, session_hash, observation_kind, reported_fields)
+                VALUES ($rebuild, $source, $event, $timestamp, $model, $input, $cached, $output, $reasoning, $total, $session, $kind, $fields)
                 """;
             insert.Parameters.AddWithValue("$rebuild", rebuildId);
             AddEventParameters(insert, sourceId, item);
@@ -272,6 +318,30 @@ public sealed class UsageHistoryRepository(string databasePath)
             checkpoint,
             replaceExisting: true,
             cancellationToken);
+
+    internal async Task StageCompletedTurnsAsync(string rebuildId, string sourceId, IReadOnlyList<CompletedRolloutTurn> turns,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        using var insert = connection.CreateCommand();
+        insert.Transaction = (SqliteTransaction)transaction;
+        insert.CommandText = """
+            INSERT OR REPLACE INTO usage_turns_staging(source_id,rebuild_id,event_key,summary_json)
+            VALUES ($source,$rebuild,$event,$summary)
+            """;
+        insert.Parameters.AddWithValue("$source", sourceId);
+        insert.Parameters.AddWithValue("$rebuild", rebuildId);
+        var key = insert.Parameters.Add("$event", SqliteType.Text);
+        var summary = insert.Parameters.Add("$summary", SqliteType.Text);
+        foreach (var turn in turns)
+        {
+            key.Value = turn.EventKey;
+            summary.Value = JsonSerializer.Serialize(turn);
+            await insert.ExecuteNonQueryAsync(cancellationToken);
+        }
+        await transaction.CommitAsync(cancellationToken);
+    }
 
     public async Task CommitSourceAppendAsync(
         string rebuildId,
@@ -310,13 +380,19 @@ public sealed class UsageHistoryRepository(string databasePath)
         var replace = connection.CreateCommand();
         replace.Transaction = (SqliteTransaction)transaction;
         replace.CommandText = (replaceExisting ? "DELETE FROM usage_events WHERE source_id = $source;\n" : string.Empty) + """
+            INSERT OR IGNORE INTO usage_sessions(session_hash)
+            SELECT DISTINCT session_hash FROM usage_events_staging
+            WHERE rebuild_id = $rebuild AND source_id = $source AND session_hash IS NOT NULL;
             INSERT OR IGNORE INTO usage_events (
                 source_id, event_key, timestamp_utc, model, input_tokens, cached_input_tokens,
-                output_tokens, reasoning_tokens, total_tokens)
-            SELECT source_id, event_key, timestamp_utc, model, input_tokens, cached_input_tokens,
-                   output_tokens, reasoning_tokens, total_tokens
-            FROM usage_events_staging
-            WHERE rebuild_id = $rebuild AND source_id = $source;
+                output_tokens, reasoning_tokens, total_tokens, session_number, observation_kind, reported_fields)
+            SELECT s.source_id, s.event_key, s.timestamp_utc, s.model, s.input_tokens, s.cached_input_tokens,
+                   s.output_tokens, s.reasoning_tokens, s.total_tokens, u.session_number, s.observation_kind, s.reported_fields
+            FROM usage_events_staging AS s LEFT JOIN usage_sessions AS u ON u.session_hash = s.session_hash
+            WHERE s.rebuild_id = $rebuild AND s.source_id = $source;
+            UPDATE usage_events AS e SET turn_summary_json = t.summary_json
+            FROM usage_turns_staging AS t
+            WHERE t.rebuild_id = $rebuild AND t.source_id = $source AND e.source_id = t.source_id AND e.event_key = t.event_key;
             """;
         replace.Parameters.AddWithValue("$rebuild", rebuildId);
         replace.Parameters.AddWithValue("$source", sourceId);
@@ -347,7 +423,7 @@ public sealed class UsageHistoryRepository(string databasePath)
 
         var cleanup = connection.CreateCommand();
         cleanup.Transaction = (SqliteTransaction)transaction;
-        cleanup.CommandText = "DELETE FROM usage_events_staging WHERE source_id = $source";
+        cleanup.CommandText = "DELETE FROM usage_events_staging WHERE source_id = $source; DELETE FROM usage_turns_staging WHERE source_id = $source";
         cleanup.Parameters.AddWithValue("$source", sourceId);
         await cleanup.ExecuteNonQueryAsync(cancellationToken);
 
@@ -360,35 +436,132 @@ public sealed class UsageHistoryRepository(string databasePath)
         CancellationToken cancellationToken = default)
     {
         QueryEventsObserver?.Invoke();
-        var result = new List<TokenUsageEvent>();
         await using var connection = await OpenAsync(cancellationToken);
         var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT MIN(source_id), event_key, MIN(timestamp_utc), MIN(model),
-                   MAX(input_tokens), MAX(cached_input_tokens), MAX(output_tokens),
-                   MAX(reasoning_tokens), MAX(total_tokens)
-            FROM usage_events
-            WHERE timestamp_utc >= $from AND timestamp_utc < $to
-            GROUP BY event_key
-            ORDER BY MIN(timestamp_utc)
+        command.CommandText = $"""
+            SELECT {EventColumns} FROM usage_events e
+            WHERE timestamp_utc >= $from AND timestamp_utc < $to AND {CanonicalEvent}
+            ORDER BY timestamp_utc, event_key
             """;
         command.Parameters.AddWithValue("$from", from.ToUniversalTime().ToString("O"));
         command.Parameters.AddWithValue("$to", to.ToUniversalTime().ToString("O"));
+        return await ReadEventsAsync(command, cancellationToken);
+    }
+
+    // Copies of the same event can be left behind by an older parser or start mid-session.
+    // Read all columns from one source, preferring an explicit report over an interval or baseline.
+    private const string CanonicalEvent = """
+        e.source_id = (SELECT copy.source_id FROM usage_events AS copy WHERE copy.event_key = e.event_key
+                       ORDER BY copy.observation_kind DESC, copy.session_number DESC, (copy.turn_summary_json IS NOT NULL) DESC, copy.total_tokens DESC, copy.source_id LIMIT 1)
+        """;
+
+    private const string EventColumns = """
+        source_id, event_key, timestamp_utc, model, input_tokens, cached_input_tokens,
+        output_tokens, reasoning_tokens, total_tokens, session_number, observation_kind, reported_fields, turn_summary_json
+        """;
+
+    internal async Task<IReadOnlyList<TokenUsageEvent>> QueryRequestEventsAsync(
+        DateTimeOffset? fromUtc, DateTimeOffset? untilUtc, string? sessionCode, string? model,
+        RequestCursor? cursor, int limit, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        using var command = connection.CreateCommand();
+        var predicates = new List<string> { CanonicalEvent };
+        if (fromUtc.HasValue)
+        {
+            predicates.Add("timestamp_utc >= $from");
+            command.Parameters.AddWithValue("$from", fromUtc.Value.ToUniversalTime().ToString("O"));
+        }
+        if (untilUtc.HasValue)
+        {
+            predicates.Add("timestamp_utc < $until");
+            command.Parameters.AddWithValue("$until", untilUtc.Value.ToUniversalTime().ToString("O"));
+        }
+        if (model is not null)
+        {
+            predicates.Add("model = $model");
+            command.Parameters.AddWithValue("$model", UsageCalculator.NormalizeModel(model));
+        }
+        if (sessionCode == string.Empty)
+        {
+            predicates.Add("session_number IS NULL");
+        }
+        else if (sessionCode is not null)
+        {
+            if (!sessionCode.StartsWith("S-", StringComparison.Ordinal)
+                || !long.TryParse(sessionCode.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+                return [];
+            predicates.Add("session_number = $session");
+            command.Parameters.AddWithValue("$session", number);
+        }
+        if (cursor is not null)
+        {
+            predicates.Add("(timestamp_utc, event_key) < ($time, $key)");
+            command.Parameters.AddWithValue("$time", cursor.TimestampUtc.ToUniversalTime().ToString("O"));
+            command.Parameters.AddWithValue("$key", cursor.EventKey);
+        }
+        command.CommandText = $"""
+            SELECT {EventColumns} FROM usage_events e WHERE {string.Join(" AND ", predicates)}
+            ORDER BY timestamp_utc DESC, event_key DESC LIMIT $limit
+            """;
+        command.Parameters.AddWithValue("$limit", limit);
+        return await ReadEventsAsync(command, cancellationToken);
+    }
+
+    internal async Task<RequestFilterOptions> GetRequestFilterOptionsAsync(CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT 0 AS kind, session_number AS value FROM usage_sessions AS s
+                WHERE EXISTS(SELECT 1 FROM usage_events e WHERE e.session_number = s.session_number AND {CanonicalEvent})
+            UNION ALL SELECT 1, m.model FROM (SELECT DISTINCT model FROM usage_events) AS m
+                WHERE EXISTS(SELECT 1 FROM usage_events e WHERE e.model = m.model AND {CanonicalEvent})
+            UNION ALL SELECT 2, 0 WHERE EXISTS(SELECT 1 FROM usage_events e WHERE session_number IS NULL AND {CanonicalEvent})
+            ORDER BY kind, value;
+            """;
+        var sessions = new List<string>();
+        var models = new List<string>();
+        var hasUnlinked = false;
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
-            result.Add(new TokenUsageEvent(
-                reader.GetString(0),
-                reader.GetString(1),
-                DateTimeOffset.Parse(reader.GetString(2)),
-                reader.GetString(3),
-                reader.GetInt64(4),
-                reader.GetInt64(5),
-                reader.GetInt64(6),
-                reader.GetInt64(7),
-                reader.GetInt64(8)));
+            cancellationToken.ThrowIfCancellationRequested();
+            switch (reader.GetInt32(0))
+            {
+                case 0: sessions.Add(SessionCode(reader.GetInt64(1))); break;
+                case 1: models.Add(reader.GetString(1)); break;
+                case 2: hasUnlinked = true; break;
+            }
         }
+        return new(sessions, models, hasUnlinked);
+    }
 
+    private static string SessionCode(long number) => "S-" + number.ToString("D2", CultureInfo.InvariantCulture);
+
+    private static async Task<List<TokenUsageEvent>> ReadEventsAsync(SqliteCommand command, CancellationToken cancellationToken)
+    {
+        var result = new List<TokenUsageEvent>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var item = new TokenUsageEvent(reader.GetString(0), reader.GetString(1),
+                DateTimeOffset.Parse(reader.GetString(2), CultureInfo.InvariantCulture), reader.GetString(3),
+                reader.GetInt64(4), reader.GetInt64(5), reader.GetInt64(6), reader.GetInt64(7), reader.GetInt64(8));
+            // Old rows preserve their counts. A stored zero cannot establish whether the old log named that field.
+            var fields = reader.IsDBNull(11)
+                ? (item.InputTokens > 0 ? UsageFields.Input : 0) | (item.CachedInputTokens > 0 ? UsageFields.CachedInput : 0)
+                    | (item.OutputTokens > 0 ? UsageFields.Output : 0) | (item.ReasoningTokens > 0 ? UsageFields.Reasoning : 0)
+                : (UsageFields)reader.GetInt32(11);
+            result.Add(item with
+            {
+                SessionCode = reader.IsDBNull(9) ? null : SessionCode(reader.GetInt64(9)),
+                ObservationKind = (UsageObservationKind)reader.GetInt32(10),
+                ReportedFields = fields,
+                CompletedTurn = reader.IsDBNull(12) ? null : JsonSerializer.Deserialize<CompletedRolloutTurn>(reader.GetString(12))
+            });
+        }
         return result;
     }
 
@@ -856,6 +1029,9 @@ public sealed class UsageHistoryRepository(string databasePath)
         insert.Parameters.AddWithValue("$output", item.OutputTokens);
         insert.Parameters.AddWithValue("$reasoning", item.ReasoningTokens);
         insert.Parameters.AddWithValue("$total", item.TotalTokens);
+        insert.Parameters.AddWithValue("$session", (object?)item.SessionHash ?? DBNull.Value);
+        insert.Parameters.AddWithValue("$kind", (int)item.ObservationKind);
+        insert.Parameters.AddWithValue("$fields", (int)item.ReportedFields);
     }
 
     private static object ToDatabaseValue(DateTimeOffset? value)

@@ -126,15 +126,21 @@ public sealed class RolloutUsageScanner(
                             && string.Equals(state.FileIdentity, fileIdentity, StringComparison.Ordinal)
                             && !string.IsNullOrWhiteSpace(state.ProcessedFingerprint)
                             && string.Equals(state.ProcessedFingerprint, currentProcessedFingerprint, StringComparison.Ordinal);
+            var checkpoint = canAppend ? state!.Checkpoint : RolloutParserCheckpoint.Empty(sourceId);
+            if (canAppend && checkpoint.SessionMetaOffset is { } offset)
+            {
+                var sessionId = await parser.ReadCheckpointSessionAsync(stream, offset, cancellationToken);
+                if (offset >= 0 && offset < stream.Length) TotalBytesRead += stream.Position - offset;
+                canAppend = sessionId is not null;
+                checkpoint = canAppend ? checkpoint with { SessionId = sessionId } : RolloutParserCheckpoint.Empty(sourceId);
+            }
+
             var startOffset = canAppend ? state!.ProcessedLength : 0;
             if (!canAppend)
             {
                 hash.GetHashAndReset();
             }
 
-            var checkpoint = canAppend
-                ? state!.Checkpoint
-                : RolloutParserCheckpoint.Empty(sourceId);
             var scanId = Guid.NewGuid().ToString("N");
 
             await repository.BeginSourceRebuildAsync(sourceId, cancellationToken);
@@ -149,7 +155,8 @@ public sealed class RolloutUsageScanner(
                 startOffset,
                 checkpoint,
                 (events, token) => repository.AppendStagedSourceEventsAsync(scanId, sourceId, events, token),
-                cancellationToken);
+                cancellationToken,
+                (turns, token) => repository.StageCompletedTurnsAsync(scanId, sourceId, turns, token));
             var processedFingerprint = hashingStream.Position == result.ProcessedOffset
                 ? ToLowerHex(hash.GetHashAndReset())
                 : await ComputeTrackedFingerprintAsync(stream, result.ProcessedOffset, cancellationToken);

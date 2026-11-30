@@ -1,12 +1,14 @@
-<UserControl x:Class="CodexUsageMonitor.Views.ModelsView"
+<UserControl x:Class="CodexUsageMonitor.Views.ModelsView" Foreground="{DynamicResource InkBrush}"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:CodexUsageMonitor"
              xmlns:controls="clr-namespace:CodexUsageMonitor.Controls">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="22,4,22,22">
+        <StackPanel Margin="16,14,16,18">
+            <Button Content="{DynamicResource LocAnalysisBack}" Style="{StaticResource DataLink}" HorizontalAlignment="Left" Command="{Binding ShowHistoryCommand}" Margin="0,0,0,4" />
             <Grid Margin="2,0,2,12">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                <TextBlock Text="{DynamicResource LocModelUsage}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <TextBlock Text="{DynamicResource LocModelUsage}" Style="{StaticResource PageTitle}" VerticalAlignment="Center" />
                 <Border Grid.Column="1" VerticalAlignment="Center" Background="{DynamicResource RangeHostBrush}" CornerRadius="13" Padding="3">
                     <UniformGrid Columns="3" Width="190">
                         <ToggleButton Content="{DynamicResource LocToday}" Style="{StaticResource RangeToggle}" IsChecked="{Binding IsTodaySelected, Mode=OneWay}" Command="{Binding SelectTodayCommand}" />
@@ -18,16 +20,16 @@
 
             <Border Style="{StaticResource GlassCard}" Margin="0,0,0,14">
                 <StackPanel>
-                    <TextBlock Text="{Binding ModelRangeTokensLabel}" Foreground="{DynamicResource MutedBrush}" FontSize="11" />
+                    <TextBlock Text="{Binding ModelRangeTokensLabel}" Style="{StaticResource DataLabel}" ui:MetricHint.Text="{Binding OfficialRangeStatus}" HorizontalAlignment="Left" FontSize="13" />
                     <TextBlock Text="{Binding OfficialRangeTokens}" FontSize="31" FontWeight="SemiBold" Margin="0,3,0,0" />
                     <TextBlock Text="{Binding ModelRangeLabel}" Foreground="{DynamicResource MutedBrush}" FontSize="11" />
-                    <TextBlock Text="{Binding OfficialRangeStatus}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0" />
+
                 </StackPanel>
             </Border>
 
             <StackPanel Margin="2,0,2,12">
-                <TextBlock Text="{DynamicResource LocLocalAnalysis}" FontSize="15" FontWeight="SemiBold" />
-                <TextBlock Text="{DynamicResource LocModelUsageDescription}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0" />
+                <TextBlock Text="{DynamicResource LocLocalAnalysis}" Style="{StaticResource DataLabel}" ui:MetricHint.Text="{DynamicResource LocModelUsageDescription}" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Left" />
+
             </StackPanel>
 
             <Border x:Name="LocalRangeSummaryCard" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="14">
@@ -36,25 +38,25 @@
                     <UniformGrid x:Name="LocalRangeSummaryGrid" Columns="2">
                         <StackPanel MinHeight="66" Margin="0,0,12,8">
                             <TextBlock Text="{DynamicResource LocLocalRangeTotalTokens}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding LocalModelRangeTokens}" FontSize="22" FontWeight="SemiBold" Margin="0,3,0,0" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding LocalModelRangeTokens}" Style="{StaticResource MetricValue}" Margin="0,3,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                         <StackPanel MinHeight="66" Margin="0,0,0,8">
                             <TextBlock Text="{DynamicResource LocCurrentEstimatedCost}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding ModelRangeCost}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource IndigoBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding ModelRangeCost}" Style="{StaticResource MetricValue}" Foreground="{DynamicResource IndigoBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                         <StackPanel MinHeight="66" Margin="0,0,12,8">
                             <TextBlock Text="{DynamicResource LocCacheHit}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding ModelRangeCacheHit}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource GreenBrush}" Margin="0,3,0,0" />
+                            <TextBlock Text="{Binding ModelRangeCacheHit}" Style="{StaticResource MetricValue}" Foreground="{DynamicResource GreenBrush}" Margin="0,3,0,0" />
                         </StackPanel>
                         <StackPanel MinHeight="66" Margin="0,0,0,8">
-                            <TextBlock Text="{DynamicResource LocCostWithoutCaching}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding ModelRangeCostWithoutCaching}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource IndigoBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                            <TextBlock Text="{DynamicResource LocCostWithoutCaching}" Style="{StaticResource DataLabel}" ui:MetricHint.Text="{DynamicResource LocCostWithoutCachingHelp}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding ModelRangeCostWithoutCaching}" Style="{StaticResource MetricValue}" Foreground="{DynamicResource IndigoBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                     </UniformGrid>
                     <TextBlock x:Name="CacheSavingsRelationship" Foreground="{DynamicResource GreenBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0">
                         <Run Text="{DynamicResource LocCacheSavings}" /><Run Text="{Binding ModelRangeCacheSavings, Mode=OneWay}" />
                     </TextBlock>
-                    <TextBlock Text="{DynamicResource LocCostWithoutCachingHelp}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+
                     <TextBlock Text="{Binding ModelPricingStatus}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
                 </StackPanel>
             </Border>
@@ -72,11 +74,16 @@
                                     </Grid.RowDefinitions>
                                     <Grid>
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <StackPanel Orientation="Horizontal">
-                                            <Ellipse Width="8" Height="8" Fill="{Binding Color}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                            <TextBlock Text="{Binding Model}" FontFamily="Cascadia Mono, Consolas" FontSize="12" FontWeight="SemiBold" />
-                                            <TextBlock Text="{Binding Cache}" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="10,1,0,0" />
-                                        </StackPanel>
+                                        <Grid Margin="0,0,12,0">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="16" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                            <Ellipse Width="7" Height="7" Fill="{Binding Color}" VerticalAlignment="Top" Margin="0,5,0,0" />
+                                            <StackPanel Grid.Column="1">
+                                                <Button Style="{StaticResource DataLink}" Command="{Binding OpenRequests}" MinHeight="24" HorizontalAlignment="Left" ToolTip="{Binding Model}">
+                                                    <TextBlock Text="{Binding Model}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                </Button>
+                                                <TextBlock Text="{Binding Cache}" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="0,3,0,0" />
+                                            </StackPanel>
+                                        </Grid>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal">
                                             <TextBlock Text="{Binding Tokens}" FontWeight="SemiBold" />
                                             <TextBlock Text="{Binding ShareText}" Foreground="{DynamicResource MutedBrush}" Margin="10,0,0,0" Width="34" TextAlignment="Right" />
@@ -91,6 +98,22 @@
                             Visibility="{Binding HasModelRows, Converter={StaticResource InverseBoolToVisibility}}">
                             <TextBlock Text="{DynamicResource LocNoModelUsage}" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" />
                     </Border>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="{DynamicResource LocBreakdown}" Style="{StaticResource SectionHeader}" />
+                    <UniformGrid Columns="2">
+                        <StackPanel Margin="0,2,6,5"><TextBlock Text="{DynamicResource LocPlainInput}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding ModelTokenComposition.ReportedUncachedInput, StringFormat={}{0:N0}, TargetNullValue=—, FallbackValue=—}" FontSize="15" /></StackPanel>
+                        <StackPanel Margin="0,2,6,5"><TextBlock Text="{DynamicResource LocCachedInput}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding ModelTokenComposition.ReportedCachedInput, StringFormat={}{0:N0}, TargetNullValue=—, FallbackValue=—}" FontSize="15" /></StackPanel>
+                        <StackPanel Margin="0,2,6,5"><TextBlock Text="{DynamicResource LocVisibleOutput}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding ModelTokenComposition.ReportedVisibleOutput, StringFormat={}{0:N0}, TargetNullValue=—, FallbackValue=—}" FontSize="15" /></StackPanel>
+                        <StackPanel Margin="0,2,6,5"><TextBlock Text="{DynamicResource LocReasoningOutput}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding ModelTokenComposition.ReportedReasoning, StringFormat={}{0:N0}, TargetNullValue=—, FallbackValue=—}" FontSize="15" /></StackPanel>
+                    </UniformGrid>
                 </StackPanel>
             </Border>
 

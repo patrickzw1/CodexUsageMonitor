@@ -67,6 +67,16 @@ public interface IDashboardService
         CancellationToken cancellationToken = default)
         => throw new NotSupportedException("Historical local ranges are unavailable for this dashboard service.");
 
+    Task<RequestPage> QueryRequestsAsync(
+        RequestFilter filter,
+        RequestCursor? cursor = null,
+        int pageSize = 50,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("Request history is unavailable for this dashboard service.");
+
+    Task<RequestFilterOptions> GetRequestFilterOptionsAsync(CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("Request filters are unavailable for this dashboard service.");
+
     Task<bool> GetNotificationsEnabledAsync(CancellationToken cancellationToken = default);
     Task SetNotificationsEnabledAsync(bool value, CancellationToken cancellationToken = default);
     Task<bool> GetDarkModeEnabledAsync(CancellationToken cancellationToken = default);

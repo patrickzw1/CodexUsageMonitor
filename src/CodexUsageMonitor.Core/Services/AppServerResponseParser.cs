@@ -37,36 +37,29 @@ public static class AppServerResponseParser
     public static QuotaParseResult ParseQuotaDetailed(JsonElement result)
     {
         JsonElement? generalElement = null;
-        JsonElement? sparkElement = null;
+        // Retired buckets are ignored; only the general Codex quota is consumed.
 
         if (result.TryGetProperty("rateLimitsByLimitId", out var buckets)
             && buckets.ValueKind == JsonValueKind.Object)
         {
             foreach (var property in buckets.EnumerateObject())
             {
-                var limitName = ReadString(property.Value, "limitName");
-                if (property.Name.Equals("codex", StringComparison.OrdinalIgnoreCase))
+                if (property.Name.Equals("codex", StringComparison.OrdinalIgnoreCase) && IsGeneralBucket(property.Value))
                 {
-                    generalElement = property.Value.Clone();
-                }
-
-                if (!string.IsNullOrWhiteSpace(limitName)
-                    && limitName.Contains("spark", StringComparison.OrdinalIgnoreCase))
-                {
-                    sparkElement = property.Value.Clone();
+                    generalElement = property.Value;
+                    break;
                 }
             }
         }
 
         if (generalElement is null
             && result.TryGetProperty("rateLimits", out var legacy)
-            && legacy.ValueKind == JsonValueKind.Object)
+            && IsGeneralBucket(legacy))
         {
-            generalElement = legacy.Clone();
+            generalElement = legacy;
         }
 
         var general = generalElement.HasValue ? ParseBucket(generalElement.Value, "codex") : null;
-        var spark = sparkElement.HasValue ? ParseBucket(sparkElement.Value, "spark") : null;
         var generalWeeklyComplete = general?.Weekly is not null && IsCompleteWindow(general.Weekly);
         var generalFiveHourComplete = general?.FiveHour is not null && IsCompleteWindow(general.FiveHour)
                                       || general?.FiveHour is null
@@ -133,20 +126,31 @@ public static class AppServerResponseParser
             }
         }
 
-        var snapshot = general is null && spark is null && availableCount is null && !result.TryGetProperty("rateLimitResetCredits", out _)
+        var snapshot = general is null && availableCount is null && !result.TryGetProperty("rateLimitResetCredits", out _)
             ? null
-            : new QuotaSnapshot(general, spark, availableCount, detailsComplete, credits);
+            : new QuotaSnapshot(general, null, availableCount, detailsComplete, credits);
         return new QuotaParseResult(
             snapshot,
             generalFiveHourComplete,
             generalWeeklyComplete,
-            spark is not null
-            && (spark.FiveHour is not null || spark.Weekly is not null)
-            && (spark.FiveHour is null || IsCompleteWindow(spark.FiveHour))
-            && (spark.Weekly is null || IsCompleteWindow(spark.Weekly)),
+            false,
             countComplete,
             countComplete && detailsComplete);
     }
+
+    private static bool IsGeneralBucket(JsonElement bucket)
+    {
+        if (bucket.ValueKind != JsonValueKind.Object) return false;
+        if (bucket.TryGetProperty("limitId", out var id) && id.ValueKind != JsonValueKind.Null
+            && id.ValueKind != JsonValueKind.String)
+            return false;
+        return IsGeneralBucketIdentity(ReadString(bucket, "limitId"), ReadString(bucket, "limitName"));
+    }
+
+    // Some legacy responses identify a retired model-specific quota solely by its display name.
+    internal static bool IsGeneralBucketIdentity(string? id, string? name) =>
+        (id is null || string.Equals(id, "codex", StringComparison.OrdinalIgnoreCase))
+        && (name is null || !name.Contains("spark", StringComparison.OrdinalIgnoreCase));
 
     private static bool HasOnlyRecognizableQuotaWindows(JsonElement bucket)
     {

@@ -21,7 +21,7 @@
         <sys:Double x:Key="ControlDisabledOpacity">0.45</sys:Double>
         <sys:Double x:Key="ControlLoadingOpacity">0.72</sys:Double>
         <CornerRadius x:Key="ControlCornerRadius">10</CornerRadius>
-        <CornerRadius x:Key="CardCornerRadius">17</CornerRadius>
+        <CornerRadius x:Key="CardCornerRadius">8</CornerRadius>
         <CornerRadius x:Key="FlyoutCornerRadius">16</CornerRadius>
         <Thickness x:Key="ControlBorderThickness">1</Thickness>
         <DropShadowEffect x:Key="FlyoutShadow" Color="#55000000" BlurRadius="24" ShadowDepth="5" Opacity="0.28" />
@@ -32,10 +32,10 @@
         <Color x:Key="BlueColor">#3978E7</Color>
         <Color x:Key="VioletColor">#7C63E7</Color>
         <Color x:Key="AmberColor">#C98016</Color>
-        <Color x:Key="GreenColor">#168465</Color>
-        <Color x:Key="LineColor">#4DD0D7E2</Color>
-        <Color x:Key="SurfaceColor">#E8F5F7FB</Color>
-        <Color x:Key="CardColor">#BFFDFEFF</Color>
+        <Color x:Key="GreenColor">#14755B</Color>
+        <Color x:Key="LineColor">#FFDCE2EC</Color>
+        <Color x:Key="SurfaceColor">#FFF2F4F8</Color>
+        <Color x:Key="CardColor">#FFFFFFFF</Color>
         <Color x:Key="SubtleColor">#160F172A</Color>
 
         <!-- 可变语义色板：ThemeManager 只更新这些共享画刷，所有页面同步切换主题。 -->
@@ -52,18 +52,18 @@
         <SolidColorBrush x:Key="FlyoutSurfaceBrush" Color="#FFF9FBFE" po:Freeze="False" />
         <SolidColorBrush x:Key="FlyoutBorderBrush" Color="#FFCBD3E1" po:Freeze="False" />
         <SolidColorBrush x:Key="SubtleBrush" Color="{StaticResource SubtleColor}" po:Freeze="False" />
-        <SolidColorBrush x:Key="FrameBorderBrush" Color="#78FFFFFF" po:Freeze="False" />
-        <SolidColorBrush x:Key="CardBorderBrush" Color="#9FFFFFFF" po:Freeze="False" />
-        <SolidColorBrush x:Key="CardHoverBrush" Color="#DEFFFFFF" po:Freeze="False" />
-        <SolidColorBrush x:Key="CardHoverBorderBrush" Color="#B8FFFFFF" po:Freeze="False" />
-        <SolidColorBrush x:Key="ChromeBrush" Color="#8FFFFFFF" po:Freeze="False" />
-        <SolidColorBrush x:Key="TabHostBrush" Color="#34FFFFFF" po:Freeze="False" />
+        <SolidColorBrush x:Key="FrameBorderBrush" Color="#FFC9D2E0" po:Freeze="False" />
+        <SolidColorBrush x:Key="CardBorderBrush" Color="#FFD9DFE9" po:Freeze="False" />
+        <SolidColorBrush x:Key="CardHoverBrush" Color="#FFF9FBFF" po:Freeze="False" />
+        <SolidColorBrush x:Key="CardHoverBorderBrush" Color="#FFC2CCDB" po:Freeze="False" />
+        <SolidColorBrush x:Key="ChromeBrush" Color="#FFF8FAFD" po:Freeze="False" />
+        <SolidColorBrush x:Key="TabHostBrush" Color="#FFE7ECF3" po:Freeze="False" />
         <SolidColorBrush x:Key="SelectionBrush" Color="#FFDCE7FF" po:Freeze="False" />
         <SolidColorBrush x:Key="SelectionHoverBrush" Color="#FFD1DFFF" po:Freeze="False" />
-        <SolidColorBrush x:Key="RangeHostBrush" Color="#42FFFFFF" po:Freeze="False" />
-        <SolidColorBrush x:Key="InsetBrush" Color="#24FFFFFF" po:Freeze="False" />
-        <SolidColorBrush x:Key="InnerCardBrush" Color="#34FFFFFF" po:Freeze="False" />
-        <SolidColorBrush x:Key="InnerCardBorderBrush" Color="#63FFFFFF" po:Freeze="False" />
+        <SolidColorBrush x:Key="RangeHostBrush" Color="#FFE7ECF3" po:Freeze="False" />
+        <SolidColorBrush x:Key="InsetBrush" Color="#FFF3F6FA" po:Freeze="False" />
+        <SolidColorBrush x:Key="InnerCardBrush" Color="#FFF6F8FB" po:Freeze="False" />
+        <SolidColorBrush x:Key="InnerCardBorderBrush" Color="#FFE1E6EF" po:Freeze="False" />
         <SolidColorBrush x:Key="HoverBrush" Color="#140F172A" po:Freeze="False" />
         <SolidColorBrush x:Key="PressedBrush" Color="#220F172A" po:Freeze="False" />
         <SolidColorBrush x:Key="DisabledTextBrush" Color="#7C8492" po:Freeze="False" />
@@ -166,6 +166,18 @@
             </Setter>
         </Style>
 
+        <Style x:Key="PageTitle" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="FontSize" Value="30" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="MetricValue" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="FontSize" Value="26" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
         <Style x:Key="SectionHeader" TargetType="TextBlock">
             <Setter Property="FontSize" Value="15" />
             <Setter Property="FontWeight" Value="SemiBold" />
@@ -177,13 +189,8 @@
             <Setter Property="Background" Value="{DynamicResource CardBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="17" />
+            <Setter Property="CornerRadius" Value="{StaticResource CardCornerRadius}" />
             <Setter Property="Padding" Value="18" />
-            <Setter Property="Effect">
-                <Setter.Value>
-                    <DropShadowEffect Color="#33445B76" BlurRadius="18" ShadowDepth="3" Opacity="0.16" />
-                </Setter.Value>
-            </Setter>
         </Style>
 
         <Style x:Key="KeyboardFocusVisual" TargetType="Control">
@@ -599,7 +606,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ToggleButton">
-                        <Border x:Name="Root" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14" Margin="2">
+                        <Border x:Name="Root" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" Margin="2">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
@@ -631,6 +638,62 @@
             </Setter>
         </Style>
 
+        <Style x:Key="RailTab" TargetType="ToggleButton" BasedOn="{StaticResource SegmentedTab}">
+            <Setter Property="MinHeight" Value="60" />
+            <Setter Property="Margin" Value="4,4" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+            <Setter Property="FontWeight" Value="Normal" />
+        </Style>
+        <Style x:Key="MetricCaption" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="DataLabel" TargetType="TextBlock" BasedOn="{StaticResource MetricCaption}">
+            <Setter Property="Focusable" Value="True" />
+            <Setter Property="KeyboardNavigation.IsTabStop" Value="True" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}" />
+        </Style>
+        <Style x:Key="DataLink" TargetType="Button" BasedOn="{StaticResource ButtonTertiary}">
+            <Setter Property="Foreground" Value="{DynamicResource IndigoBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Padding" Value="4,2" />
+        </Style>
+        <Style x:Key="TextLink" TargetType="Button" BasedOn="{StaticResource DataLink}">
+            <Setter Property="ContentTemplate" Value="{StaticResource ButtonTextContentTemplate}" />
+        </Style>
+        <TextDecorationCollection x:Key="MetricUnderline">
+            <TextDecoration Location="Underline" PenOffset="2" PenOffsetUnit="Pixel">
+                <TextDecoration.Pen><Pen Thickness="0.8" DashStyle="{x:Static DashStyles.Dot}" Brush="{DynamicResource MutedBrush}" /></TextDecoration.Pen>
+            </TextDecoration>
+        </TextDecorationCollection>
+        <Style x:Key="HistoryDisclosure" TargetType="Expander">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Expander">
+                        <StackPanel>
+                            <ToggleButton x:Name="HeaderToggle" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                                          Style="{StaticResource SegmentedTab}" HorizontalAlignment="Left" MinHeight="34" MinWidth="90" HorizontalContentAlignment="Left">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="Chevron" Text="›" Margin="0,0,10,0" RenderTransformOrigin="0.5,0.5" />
+                                    <ContentPresenter ContentSource="Header" />
+                                </StackPanel>
+                            </ToggleButton>
+                            <ContentPresenter x:Name="Body" Visibility="Collapsed" Margin="0,12,0,0" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsExpanded" Value="True">
+                                <Setter TargetName="Body" Property="Visibility" Value="Visible" />
+                                <Setter TargetName="Chevron" Property="RenderTransform"><Setter.Value><RotateTransform Angle="90" /></Setter.Value></Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="RangeToggle" TargetType="ToggleButton" BasedOn="{StaticResource SegmentedTab}">
             <Setter Property="Height" Value="34" />
             <Setter Property="FontSize" Value="12" />
@@ -645,8 +708,8 @@
         </Style>
 
         <Style x:Key="HistoryViewToggle" TargetType="RadioButton" BasedOn="{StaticResource HistoryRangeToggle}">
-            <Setter Property="Width" Value="44" />
-            <Setter Property="Height" Value="44" />
+            <Setter Property="Width" Value="59" />
+            <Setter Property="Height" Value="34" />
         </Style>
 
         <Style x:Key="SettingsChoice" TargetType="ToggleButton" BasedOn="{StaticResource SegmentedTab}">
@@ -738,7 +801,7 @@
                                     </ControlTemplate>
                                 </ToggleButton.Template>
                             </ToggleButton>
-                            <ContentPresenter x:Name="Label" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" Margin="10,5,32,5" VerticalAlignment="Center" IsHitTestVisible="False" />
+                            <ContentPresenter x:Name="Label" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}" Margin="10,5,32,5" VerticalAlignment="Center" IsHitTestVisible="False" />
                             <Border x:Name="FocusRing" BorderBrush="{DynamicResource AccentFocusBrush}" BorderThickness="2" CornerRadius="{StaticResource ControlCornerRadius}" Visibility="Collapsed" IsHitTestVisible="False" />
                             <Popup x:Name="PART_Popup" IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" Placement="Bottom" AllowsTransparency="True" Focusable="False" StaysOpen="False">
                                 <Border Background="{DynamicResource FlyoutSurfaceBrush}" BorderBrush="{DynamicResource FlyoutBorderBrush}" BorderThickness="1" CornerRadius="{StaticResource ControlCornerRadius}" Padding="4" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">

@@ -10,7 +10,8 @@ public static class UsageCalculator
         IEnumerable<TokenUsageEvent> events,
         IReadOnlyDictionary<string, TokenPrice> prices)
     {
-        var rows = events
+        var observations = events as IReadOnlyCollection<TokenUsageEvent> ?? events.ToArray();
+        var rows = observations
             .GroupBy(item => NormalizeModel(item.Model), StringComparer.OrdinalIgnoreCase)
             .Select(group => CreateModelSummary(group.Key, group, prices))
             .OrderByDescending(item => item.TotalTokens)
@@ -24,12 +25,18 @@ public static class UsageCalculator
             Math.Max(input - cached, 0),
             cached,
             Math.Max(output - reasoning, 0),
-            reasoning);
+            reasoning)
+        {
+            InputBreakdownKnown = rows.All(row => !row.IncompleteCacheDetails),
+            OutputBreakdownKnown = observations.All(item => item.HasOutputTokens && (item.OutputTokens == 0 || item.HasReasoningTokens))
+        };
 
         var pricedRows = rows.Where(item => item.EstimatedCostUsd.HasValue).ToArray();
         decimal? cost = pricedRows.Length == 0 ? null : SaturatingDecimalSum(pricedRows.Select(item => item.EstimatedCostUsd!.Value));
-        var savings = CalculateSavings(rows, prices);
-        var costWithoutCaching = CalculateCostWithoutCaching(rows, prices);
+        decimal? savings = pricedRows.Length == 0 ? null : SaturatingDecimalSum(pricedRows.Select(item => item.CacheSavingsUsd!.Value));
+        decimal? costWithoutCaching = pricedRows.Length == 0 ? null : SaturatingDecimalSum(pricedRows.Select(item => item.CostWithoutCachingUsd!.Value));
+        var turns = observations.Where(item => item.HasCompletedTurn).DistinctBy(item => item.CompletedTurn!.TurnKey).ToArray();
+        var measuredTurns = turns.Where(item => item.TurnOutputTokensPerSecond.HasValue).ToArray();
 
         return new UsageAggregation(
             rows,
@@ -39,8 +46,23 @@ public static class UsageCalculator
             savings,
             input <= 0 ? 0 : (double)cached / input * 100)
         {
-            EstimatedCostWithoutCachingUsd = costWithoutCaching
+            EstimatedCostWithoutCachingUsd = costWithoutCaching,
+            IncompleteCacheDetails = rows.Any(row => row.IncompleteCacheDetails),
+            ObservationCount = observations.Count,
+            ConfirmedTurnCount = turns.Length,
+            MeasuredTurnCount = measuredTurns.Length,
+            WeightedTurnOutputTokensPerSecond = measuredTurns.Length == 0 ? null :
+                measuredTurns.Sum(item => (double)item.TurnOutputTokens!.Value) / measuredTurns.Sum(item => item.TurnDurationSeconds!.Value)
         };
+    }
+
+    internal static RequestUsageRow PriceRequest(TokenUsageEvent item, IReadOnlyDictionary<string, TokenPrice> prices)
+    {
+        if (!TryGetPrice(item.Model, prices, out var price)) return new(item, null, null);
+        var cost = item.HasCostBreakdown
+            ? EstimateCost(item.InputTokens, item.CachedInputTokens, item.OutputTokens, price)
+            : (decimal?)null;
+        return new(item, price, cost);
     }
 
     public static WeeklyPace CalculateWeeklyPace(RateLimitWindowSnapshot? weekly, DateTimeOffset now)
@@ -87,61 +109,30 @@ public static class UsageCalculator
         var reasoning = Math.Min(SaturatingSum(items.Select(item => item.ReasoningTokens)), output);
         var total = SaturatingSum(items.Select(item => item.TotalTokens));
 
-        decimal? cost = null;
-        if (TryGetPrice(model, prices, out var price))
+        var summary = new ModelUsageSummary(model, input, cached, output, reasoning, total, null)
         {
-            var uncached = Math.Max(input - cached, 0);
-            cost = SaturatingDecimalSum([
-                ScaledTokenCost(uncached, price.InputPerMillion),
-                ScaledTokenCost(cached, price.CachedInputPerMillion),
-                ScaledTokenCost(output, price.OutputPerMillion)]);
-        }
-
-        return new ModelUsageSummary(model, input, cached, output, reasoning, total, cost);
+            IncompleteCacheDetails = items.Any(item => !item.HasInputTokens || (item.InputTokens > 0 && !item.HasCachedInputTokens))
+        };
+        if (!TryGetPrice(model, prices, out var price)) return summary;
+        var priced = items.Where(item => item.HasCostBreakdown).ToArray();
+        if (priced.Length == 0) return summary;
+        var pricedInput = SaturatingSum(priced.Select(item => item.InputTokens));
+        var pricedCache = Math.Min(pricedInput, SaturatingSum(priced.Select(item => item.CachedInputTokens)));
+        var pricedOutput = SaturatingSum(priced.Select(item => item.OutputTokens));
+        return summary with
+        {
+            PricedTokens = SaturatingSum(priced.Select(item => item.TotalTokens)),
+            EstimatedCostUsd = EstimateCost(pricedInput, pricedCache, pricedOutput, price),
+            CacheSavingsUsd = ScaledTokenCost(pricedCache, Math.Max(price.InputPerMillion - price.CachedInputPerMillion, 0)),
+            CostWithoutCachingUsd = EstimateCost(pricedInput, 0, pricedOutput, price)
+        };
     }
 
-    private static decimal? CalculateSavings(
-        IEnumerable<ModelUsageSummary> rows,
-        IReadOnlyDictionary<string, TokenPrice> prices)
-    {
-        decimal total = 0;
-        var found = false;
-        foreach (var row in rows)
-        {
-            if (!TryGetPrice(row.Model, prices, out var price))
-            {
-                continue;
-            }
-
-            found = true;
-            total = SaturatingDecimalSum([total, ScaledTokenCost(
-                row.CachedInputTokens, Math.Max(price.InputPerMillion - price.CachedInputPerMillion, 0))]);
-        }
-
-        return found ? Math.Max(total, 0) : null;
-    }
-
-    private static decimal? CalculateCostWithoutCaching(
-        IEnumerable<ModelUsageSummary> rows,
-        IReadOnlyDictionary<string, TokenPrice> prices)
-    {
-        decimal total = 0;
-        var found = false;
-        foreach (var row in rows)
-        {
-            if (!TryGetPrice(row.Model, prices, out var price))
-            {
-                continue;
-            }
-
-            found = true;
-            total = SaturatingDecimalSum([total,
-                ScaledTokenCost(row.InputTokens, price.InputPerMillion),
-                ScaledTokenCost(row.OutputTokens, price.OutputPerMillion)]);
-        }
-
-        return found ? Math.Max(total, 0) : null;
-    }
+    private static decimal EstimateCost(long input, long cached, long output, TokenPrice price)
+        => SaturatingDecimalSum([
+            ScaledTokenCost(Math.Max(input - cached, 0), price.InputPerMillion),
+            ScaledTokenCost(cached, price.CachedInputPerMillion),
+            ScaledTokenCost(output, price.OutputPerMillion)]);
 
     private static decimal ScaledTokenCost(long tokens, decimal perMillion)
     {

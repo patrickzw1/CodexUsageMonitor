@@ -5,45 +5,43 @@
         xmlns:ui="clr-namespace:CodexUsageMonitor"
         Title="{DynamicResource LocAppTitle}"
         Icon="Assets/AppIcon.ico"
-        Width="536"
-        Height="950"
-        MinWidth="500"
-        MinHeight="660"
+        Width="1120"
+        Height="750"
+        MinWidth="480"
+        MinHeight="440"
         WindowStyle="None"
-        ResizeMode="NoResize"
+        ResizeMode="CanResize"
         AllowsTransparency="False"
         Background="Transparent"
         ShowInTaskbar="False"
         Topmost="True"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True">
+    <WindowChrome.WindowChrome><WindowChrome CaptionHeight="0" ResizeBorderThickness="5" GlassFrameThickness="0" CornerRadius="0" /></WindowChrome.WindowChrome>
     <Border x:Name="WindowFrame"
             Background="{DynamicResource SurfaceBrush}"
             BorderBrush="{DynamicResource FrameBorderBrush}"
             BorderThickness="1"
-            CornerRadius="18"
+            CornerRadius="8"
             ClipToBounds="True">
         <Grid>
-            <Grid Visibility="{Binding IsMainShellVisible, Converter={StaticResource BoolToVisibility}}">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <Grid Margin="22,16,18,12" Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition x:Name="RailColumn" Width="84" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="36" /><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Border Grid.RowSpan="3" Background="{DynamicResource ChromeBrush}" />
+                <Grid Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                    <Path Margin="20,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Data="M0,0 L5,5 0,10 M7,0 L12,5 7,10"
+                          Stroke="{DynamicResource InkBrush}" StrokeThickness="1.8" />
+                </Grid>
+                <Border Grid.Column="1" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource LineBrush}">
+                <Grid Margin="24,0,6,0" Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                    <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                     <StackPanel x:Name="TitleIdentityPanel" Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="{DynamicResource LocAppTitle}" FontSize="22" FontWeight="SemiBold" />
-                        <Border Height="24" MinWidth="43" Background="{DynamicResource IndigoSubtleBrush}" CornerRadius="8" Margin="9,0,0,0" Padding="8,0">
-                            <TextBlock Text="{Binding PlanDisplay}" Foreground="{DynamicResource IndigoBrush}" FontSize="11" FontWeight="SemiBold"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" />
-                        </Border>
+                        <TextBlock Text="{DynamicResource LocAppTitle}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                     <StackPanel x:Name="HeaderActions" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse x:Name="SyncStatusDot" Width="7" Height="7" Fill="{Binding SyncStatusBrush}" Margin="0,0,6,0" />
-                        <TextBlock x:Name="SyncStatusText" Text="{Binding SyncText}" Foreground="{DynamicResource MutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0" />
+                        <Ellipse ui:MetricHint.Text="{Binding SyncText}" Focusable="True" KeyboardNavigation.IsTabStop="True" x:Name="SyncStatusDot" Width="5" Height="5" Fill="{Binding SyncStatusBrush}" Margin="0,0,4,0" />
+                        <TextBlock x:Name="SyncStatusText" Text="{Binding SyncText}" Foreground="{DynamicResource MutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,5,0" TextTrimming="CharacterEllipsis" />
                         <Grid x:Name="UpdateEntryHost"
                               Width="88"
                               Height="30"
@@ -60,48 +58,64 @@
                                     LostKeyboardFocus="UpdateButton_ExpansionStateChanged"
                                     AutomationProperties.Name="{DynamicResource LocUpdateNow}" />
                         </Grid>
-                        <Button x:Name="MinimizeButton" Style="{StaticResource IconButton}" Click="MinimizeButton_Click" ToolTip="{DynamicResource LocMinimizeTooltip}">
-                            <TextBlock Text="&#xEBD0;" FontFamily="{StaticResource FluentIconFont}" FontSize="18" />
+                        <Button x:Name="RefreshButton" Style="{StaticResource IconButton}" Command="{Binding RefreshCommand}" ToolTip="{DynamicResource LocRefreshTooltip}" AutomationProperties.Name="{DynamicResource LocRefreshTooltip}">
+                            <TextBlock Text="&#xF194;" FontFamily="{StaticResource FluentIconFont}" FontSize="15" />
                         </Button>
-                        <Button x:Name="RefreshButton" Style="{StaticResource IconButton}" Command="{Binding RefreshCommand}" ToolTip="{DynamicResource LocRefreshTooltip}">
-                            <TextBlock Text="&#xF194;" FontFamily="{StaticResource FluentIconFont}" FontSize="18" />
+                        <Button x:Name="MinimizeButton" Style="{StaticResource IconButton}" Click="MinimizeButton_Click" ToolTip="{DynamicResource LocMinimizeTooltip}" AutomationProperties.Name="{DynamicResource LocMinimizeTooltip}">
+                            <Path Data="M0,5 L10,5" Stroke="{DynamicResource InkBrush}" StrokeThickness="1" />
                         </Button>
-                        <Button x:Name="SettingsButton" Style="{StaticResource IconButton}" Click="SettingsButton_Click" ToolTip="{DynamicResource LocSettings}">
-                            <TextBlock Text="&#xF6AA;" FontFamily="{StaticResource FluentIconFont}" FontSize="18" />
+                        <Button x:Name="MaximizeButton" Style="{StaticResource IconButton}" Click="MaximizeButton_Click" ToolTip="{DynamicResource LocMaximize}" AutomationProperties.Name="{DynamicResource LocMaximize}">
+                            <Rectangle Width="9" Height="9" Stroke="{DynamicResource InkBrush}" />
+                        </Button>
+                        <Button Style="{StaticResource IconButton}" Click="MinimizeButton_Click" ToolTip="{DynamicResource LocHideToTray}" AutomationProperties.Name="{DynamicResource LocHideToTray}">
+                            <Path Data="M0,0 L9,9 M9,0 L0,9" Stroke="{DynamicResource InkBrush}" />
                         </Button>
                     </StackPanel>
                 </Grid>
-
-                <Border Grid.Row="1" Background="{DynamicResource TabHostBrush}" CornerRadius="16" Padding="3" Margin="22,0,22,12">
-                    <UniformGrid Columns="3">
-                        <ToggleButton Content="{DynamicResource LocOverview}" Style="{StaticResource SegmentedTab}" IsChecked="{Binding IsOverviewVisible, Mode=OneWay}" Command="{Binding ShowOverviewCommand}" />
-                        <ToggleButton Content="{DynamicResource LocModels}" Style="{StaticResource SegmentedTab}" IsChecked="{Binding IsModelsVisible, Mode=OneWay}" Command="{Binding ShowModelsCommand}" />
-                        <ToggleButton Content="{DynamicResource LocHistory}" Style="{StaticResource SegmentedTab}" IsChecked="{Binding IsHistoryVisible, Mode=OneWay}" Command="{Binding ShowHistoryCommand}" />
-                    </UniformGrid>
                 </Border>
-
-                <Grid Grid.Row="2">
-                    <views:OverviewView Visibility="{Binding IsOverviewVisible, Converter={StaticResource BoolToVisibility}}" />
-                    <views:ModelsView Visibility="{Binding IsModelsVisible, Converter={StaticResource BoolToVisibility}}" />
+                <StackPanel Grid.Row="1" Margin="0,14,0,0">
+                    <ToggleButton Style="{StaticResource RailTab}" IsChecked="{Binding IsOverviewSectionActive, Mode=OneWay}" Command="{Binding ShowOverviewCommand}" AutomationProperties.Name="{DynamicResource LocOverview}" ToolTip="{DynamicResource LocOverview}">
+                        <StackPanel MinWidth="48">
+                            <Path HorizontalAlignment="Left" Data="M1,16 L1,9 M7,16 L7,4 M13,16 L13,0" Stretch="Uniform" Width="19" Height="17" Stroke="{DynamicResource InkBrush}" StrokeThickness="1.4" />
+                            <TextBlock Text="{DynamicResource LocOverview}" Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" TextAlignment="Left" />
+                        </StackPanel>
+                    </ToggleButton>
+                    <ToggleButton Style="{StaticResource RailTab}" IsChecked="{Binding IsRequestsVisible, Mode=OneWay}" Command="{Binding ShowRequestsCommand}" AutomationProperties.Name="{DynamicResource LocRequestsNav}" ToolTip="{DynamicResource LocRequestsNav}">
+                        <StackPanel MinWidth="48">
+                            <Path HorizontalAlignment="Left" Data="M0,2 L2,2 M5,2 L18,2 M0,8 L2,8 M5,8 L18,8 M0,14 L2,14 M5,14 L18,14" Stretch="Uniform" Width="19" Height="17" Stroke="{DynamicResource InkBrush}" StrokeThickness="1.4" />
+                            <TextBlock Text="{DynamicResource LocRequestsNav}" Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" TextAlignment="Left" />
+                        </StackPanel>
+                    </ToggleButton>
+                    <ToggleButton Style="{StaticResource RailTab}" IsChecked="{Binding IsAnalysisSectionActive, Mode=OneWay}" Command="{Binding ShowAnalysisCommand}" AutomationProperties.Name="{DynamicResource LocAnalysis}" ToolTip="{DynamicResource LocAnalysis}">
+                        <StackPanel MinWidth="48">
+                            <Path HorizontalAlignment="Left" Data="M0,13 L6,6 11,10 18,2" Stretch="Uniform" Width="19" Height="17" Stroke="{DynamicResource InkBrush}" StrokeThickness="1.4" />
+                            <TextBlock Text="{DynamicResource LocAnalysis}" Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" TextAlignment="Left" />
+                        </StackPanel>
+                    </ToggleButton>
+                </StackPanel>
+                <Button x:Name="SettingsButton" Grid.Row="2" Style="{StaticResource ButtonTertiary}" Margin="5,0,5,4" Click="SettingsButton_Click"
+                        ToolTip="{DynamicResource LocSettings}" AutomationProperties.Name="{DynamicResource LocSettings}">
+                    <StackPanel><TextBlock Text="&#xF6AA;" FontFamily="{StaticResource FluentIconFont}" FontSize="17" HorizontalAlignment="Center" />
+                        <TextBlock Text="{DynamicResource LocSettings}" FontSize="12" TextAlignment="Center" /></StackPanel>
+                </Button>
+                <Grid Grid.Row="1" Grid.Column="1">
+                    <ScrollViewer x:Name="OverviewScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding IsOverviewSectionActive, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <views:OverviewView x:Name="OverviewPage" Visibility="{Binding IsOverviewVisible, Converter={StaticResource BoolToVisibility}}" />
+                            <views:ResetCardsView x:Name="ResetPage" />
+                        </StackPanel>
+                    </ScrollViewer>
+                    <views:RequestsView x:Name="RequestsPage" Visibility="{Binding IsRequestsVisible, Converter={StaticResource BoolToVisibility}}" />
                     <views:HistoryView x:Name="HistoryPage" Visibility="{Binding IsHistoryVisible, Converter={StaticResource BoolToVisibility}}" />
+                    <views:ModelsView x:Name="ModelsPage" Visibility="{Binding IsModelsVisible, Converter={StaticResource BoolToVisibility}}" />
                 </Grid>
-
-                <Border Grid.Row="3" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Background="{DynamicResource ChromeBrush}">
-                    <Grid Margin="20,8,16,8">
+                <Border Grid.Row="2" Grid.Column="1" Background="{DynamicResource SurfaceBrush}">
+                    <Grid Margin="12,3,12,5">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="FooterStatusText"
-                                   Grid.Column="0"
-                                   Text="{DynamicResource LocFooterStatus}"
-                                   FontSize="11"
-                                   Foreground="{DynamicResource MutedBrush}"
-                                   VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis"
-                                   TextWrapping="NoWrap"
-                                   Margin="0,0,12,0" />
-                        <StackPanel x:Name="FooterActions" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <StackPanel x:Name="FooterActions" Grid.Column="1" ToolTip="{DynamicResource LocFooterStatus}" Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock x:Name="CurrentVersionText"
                                        Text="{Binding AppVersionText}"
                                        Foreground="{DynamicResource MutedBrush}"
@@ -109,7 +123,7 @@
                                        VerticalAlignment="Center"
                                        Margin="0,0,10,0"
                                        ToolTip="{DynamicResource LocCurrentVersion}" />
-                            <Button Style="{StaticResource PillActionButton}" Command="{Binding OpenDataFolderCommand}" ToolTip="{DynamicResource LocOpenDataFolder}">
+                            <Button Style="{StaticResource ButtonTertiary}" MinHeight="25" Command="{Binding OpenDataFolderCommand}" ToolTip="{DynamicResource LocOpenDataFolder}">
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="18" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                     <Grid Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -120,7 +134,7 @@
                                     <TextBlock Grid.Column="1" Text="{DynamicResource LocData}" VerticalAlignment="Center" Margin="6,0,0,0" />
                                 </Grid>
                             </Button>
-                            <Button Style="{StaticResource PillActionButton}" Command="{Binding QuitCommand}" ToolTip="{DynamicResource LocQuitApplication}" Margin="8,0,0,0">
+                            <Button Style="{StaticResource ButtonTertiary}" MinHeight="25" Command="{Binding QuitCommand}" ToolTip="{DynamicResource LocQuitApplication}" Margin="8,0,0,0">
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="18" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                     <Grid Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -139,11 +153,10 @@
                 </Border>
             </Grid>
 
-            <views:ResetCardsView Visibility="{Binding IsResetDetailsVisible, Converter={StaticResource BoolToVisibility}}" />
 
             <Popup x:Name="SettingsPopup"
                    PlacementTarget="{Binding ElementName=SettingsButton}"
-                   Placement="Bottom"
+                   Placement="Right"
                    VerticalOffset="8"
                    AllowsTransparency="True"
                    PopupAnimation="Fade"

@@ -1,4 +1,5 @@
 using CodexUsageMonitor.Core.Models;
+using System.Windows.Input;
 
 namespace CodexUsageMonitor.ViewModels;
 
@@ -9,7 +10,10 @@ public sealed record ModelUsageRowViewModel(
     string Cost,
     double SharePercent,
     string ShareText,
-    string Color);
+    string Color)
+{
+    public ICommand? OpenRequests { get; init; }
+}
 
 public sealed record ResetCreditRowViewModel(
     string Count,
@@ -28,6 +32,12 @@ public sealed record ResetHistoryRowViewModel(
 public sealed record DailyUsageRowViewModel(
     string Date,
     string Tokens,
-    double RelativeWidth);
+    double RelativeWidth)
+{
+    public bool IsMissing { get; init; }
+    public ICommand? OpenRequests { get; init; }
+}
+
+public sealed record AnalysisModelRow(string Model, string Tokens, string Share, ICommand OpenRequests);
 
 public sealed record HistoryTrendData(DateOnly Start, DateOnly End, IReadOnlyList<DailyUsagePoint> Days);

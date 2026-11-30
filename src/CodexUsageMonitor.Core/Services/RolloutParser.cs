@@ -2,13 +2,14 @@ using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using CodexUsageMonitor.Core.Models;
 
 namespace CodexUsageMonitor.Core.Services;
 
 public sealed record RolloutParserCheckpoint(
     string CurrentModel,
-    string SessionId,
+    [property: JsonIgnore] string? SessionId,
     string LastCumulativeSignature,
     long? PreviousInput,
     long? PreviousCachedInput,
@@ -16,6 +17,14 @@ public sealed record RolloutParserCheckpoint(
     long? PreviousReasoning,
     long? PreviousTotal)
 {
+    public long? SessionMetaOffset { get; init; }
+    public int PreviousReportedFields { get; init; }
+    public bool PreviousHasReportedTotal { get; init; }
+    public long? AccountedCumulativeTokens { get; init; }
+    public long? LastComparableTotal { get; init; }
+    public RolloutTurnCheckpoint? ActiveTurn { get; init; }
+    public string? ContextTurnKey { get; init; }
+
     public static RolloutParserCheckpoint Empty(string sourceId)
         => new("unknown", sourceId, string.Empty, null, null, null, null, null);
 }
@@ -28,7 +37,7 @@ public sealed record RolloutParseResult(
 
 public sealed class RolloutParser
 {
-    public const int ParserVersion = 2;
+    public const int ParserVersion = 4;
     public const int MaxLineBytes = 1024 * 1024;
     public const int BatchSize = 256;
     public const long MaxTokenValue = 10_000_000_000_000;
@@ -49,6 +58,7 @@ public sealed class RolloutParser
     public IReadOnlyList<TokenUsageEvent> Parse(Stream stream, string sourceId)
     {
         var events = new List<TokenUsageEvent>();
+        var turns = new Dictionary<string, CompletedRolloutTurn>();
         ParseAsync(
                 stream,
                 sourceId,
@@ -58,10 +68,15 @@ public sealed class RolloutParser
                 {
                     events.AddRange(batch);
                     return Task.CompletedTask;
+                }, writeTurnsAsync: (batch, _) =>
+                {
+                    foreach (var turn in batch) turns[turn.EventKey] = turn;
+                    return Task.CompletedTask;
                 })
             .GetAwaiter()
             .GetResult();
-        return events;
+        return events.Select(item => turns.TryGetValue(item.EventKey, out var turn)
+            ? item with { CompletedTurn = turn } : item).ToArray();
     }
 
     public async Task<RolloutParseResult> ParseAsync(
@@ -70,19 +85,16 @@ public sealed class RolloutParser
         long baseOffset,
         RolloutParserCheckpoint checkpoint,
         Func<IReadOnlyList<TokenUsageEvent>, CancellationToken, Task> writeBatchAsync,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Func<IReadOnlyList<CompletedRolloutTurn>, CancellationToken, Task>? writeTurnsAsync = null)
     {
         var currentModel = checkpoint.CurrentModel;
-        var sessionId = checkpoint.SessionId;
-        var lastCumulativeSignature = checkpoint.LastCumulativeSignature;
-        UsageNumbers? previousTotal = checkpoint.PreviousInput.HasValue
-            ? new UsageNumbers(
-                checkpoint.PreviousInput.Value,
-                checkpoint.PreviousCachedInput ?? 0,
-                checkpoint.PreviousOutput ?? 0,
-                checkpoint.PreviousReasoning ?? 0,
-                checkpoint.PreviousTotal ?? 0)
-            : null;
+        var sessionId = checkpoint.SessionId ?? sourceId;
+        var sessionMetaOffset = checkpoint.SessionMetaOffset;
+        var sessionHash = sessionMetaOffset.HasValue ? SessionHash(sessionId) : null;
+        var turns = new RolloutTurnTracker(checkpoint.ActiveTurn, checkpoint.ContextTurnKey);
+        var completedTurns = new List<CompletedRolloutTurn>();
+        var counters = new CumulativeCounters(checkpoint);
         var batch = new List<TokenUsageEvent>(BatchSize);
         var processedOffset = baseOffset;
         var oversizedLines = 0;
@@ -99,6 +111,7 @@ public sealed class RolloutParser
                 {
                     break;
                 }
+                turns.Invalidate();
 
                 processedOffset = line.EndOffset;
                 continue;
@@ -122,6 +135,7 @@ public sealed class RolloutParser
                 {
                     break;
                 }
+                turns.Invalidate();
 
                 processedOffset = line.EndOffset;
                 continue;
@@ -132,19 +146,41 @@ public sealed class RolloutParser
                 try
                 {
                     var root = document.RootElement;
-                    if (root.TryGetProperty("payload", out var payload) && payload.ValueKind == JsonValueKind.Object)
+                    if (root.ValueKind != JsonValueKind.Object)
                     {
-                        if (ReadString(payload, "model") is { Length: > 0 } model)
+                        invalidLines++;
+                        turns.Invalidate();
+                        processedOffset = line.EndOffset;
+                        continue;
+                    }
+
+                    if (ReadString(root, "type") == "session_meta")
+                    {
+                        var foundSession = ReadSessionId(root);
+                        if (sessionId != (foundSession ?? sourceId))
                         {
-                            currentModel = UsageCalculator.NormalizeModel(model);
+                            currentModel = "unknown";
+                            counters = new CumulativeCounters(RolloutParserCheckpoint.Empty(sourceId));
                         }
 
-                        if (ReadString(payload, "id") is { Length: > 0 } foundSessionId
-                            && ReadString(root, "type") == "session_meta")
+                        sessionId = foundSession ?? sourceId;
+                        sessionHash = SessionHash(foundSession);
+                        sessionMetaOffset = foundSession is null ? null : line.StartOffset;
+                    }
+                    else if (ReadString(root, "type") == "turn_context")
+                    {
+                        currentModel = root.TryGetProperty("payload", out var context) && context.ValueKind == JsonValueKind.Object
+                            ? UsageCalculator.NormalizeModel(ReadString(context, "model"))
+                            : "unknown";
+                    }
+
+                    if (turns.ObserveMarker(root, sessionHash) is { } completed && writeTurnsAsync is not null)
+                    {
+                        completedTurns.Add(completed);
+                        if (completedTurns.Count >= BatchSize)
                         {
-                            sessionId = foundSessionId.Length <= MaxSessionIdChars
-                                ? foundSessionId
-                                : foundSessionId[..MaxSessionIdChars];
+                            await writeTurnsAsync(completedTurns.ToArray(), cancellationToken);
+                            completedTurns.Clear();
                         }
                     }
 
@@ -167,32 +203,18 @@ public sealed class RolloutParser
                     var total = ReadUsage(info, "total_token_usage");
                     var last = ReadUsage(info, "last_token_usage");
                     var cumulativeSignature = total?.Signature ?? $"offset:{line.StartOffset}";
-                    if (total is not null && cumulativeSignature == lastCumulativeSignature)
-                    {
-                        processedOffset = line.EndOffset;
-                        continue;
-                    }
-
-                    UsageNumbers? usage = last;
-                    if (usage is null && total is not null)
-                    {
-                        usage = previousTotal is null ? total : total.DifferenceFrom(previousTotal);
-                    }
-
-                    if (total is not null)
-                    {
-                        previousTotal = total;
-                        lastCumulativeSignature = cumulativeSignature;
-                    }
-
-                    if (usage is null || usage.IsEmpty || !TryResolveTotal(usage, out var totalTokens))
+                    var usage = counters.Observe(total, last, out var kind);
+                    if (usage is null || !TryResolveTotal(usage, out var totalTokens) || totalTokens == 0)
                     {
                         processedOffset = line.EndOffset;
                         continue;
                     }
 
                     var eventKey = Hash($"{sessionId}|{cumulativeSignature}|{timestamp.Value:O}|{currentModel}");
-                    batch.Add(new TokenUsageEvent(
+                    var knownFields = usage.Fields;
+                    if (usage.CachedInput > usage.Input) knownFields &= ~UsageFields.CachedInput;
+                    if (usage.Reasoning > usage.Output) knownFields &= ~UsageFields.Reasoning;
+                    var item = new TokenUsageEvent(
                         sourceId,
                         eventKey,
                         timestamp.Value.ToUniversalTime(),
@@ -201,7 +223,14 @@ public sealed class RolloutParser
                         Math.Clamp(usage.CachedInput, 0, usage.Input),
                         usage.Output,
                         Math.Clamp(usage.Reasoning, 0, usage.Output),
-                        totalTokens));
+                        totalTokens)
+                    {
+                        SessionHash = sessionHash,
+                        ObservationKind = kind,
+                        ReportedFields = knownFields
+                    };
+                    turns.ObserveUsage(item, usage.Signature);
+                    batch.Add(item);
 
                     if (batch.Count >= BatchSize)
                     {
@@ -212,6 +241,7 @@ public sealed class RolloutParser
                 catch (Exception exception) when (exception is JsonException or FormatException or ArgumentOutOfRangeException or OverflowException)
                 {
                     invalidLines++;
+                    turns.Invalidate();
                 }
             }
 
@@ -222,21 +252,58 @@ public sealed class RolloutParser
         {
             await writeBatchAsync(batch, cancellationToken);
         }
+        if (completedTurns.Count > 0 && writeTurnsAsync is not null)
+            await writeTurnsAsync(completedTurns, cancellationToken);
 
         var finalCheckpoint = new RolloutParserCheckpoint(
             currentModel,
             sessionId,
-            lastCumulativeSignature,
-            previousTotal?.Input,
-            previousTotal?.CachedInput,
-            previousTotal?.Output,
-            previousTotal?.Reasoning,
-            previousTotal?.Total);
+            counters.Signature,
+            counters.Previous?.Input,
+            counters.Previous?.CachedInput,
+            counters.Previous?.Output,
+            counters.Previous?.Reasoning,
+            counters.Previous?.Total)
+        {
+            SessionMetaOffset = sessionMetaOffset,
+            PreviousReportedFields = (int)(counters.Previous?.Fields ?? UsageFields.None),
+            PreviousHasReportedTotal = counters.Previous?.HasReportedTotal ?? false,
+            AccountedCumulativeTokens = counters.Accounted,
+            LastComparableTotal = counters.LastAbsolute,
+            ActiveTurn = turns.Active,
+            ContextTurnKey = turns.ContextKey
+        };
         return new RolloutParseResult(processedOffset, finalCheckpoint, oversizedLines, invalidLines);
     }
 
     public static string CreateSourceId(string path)
         => Hash(Path.GetFullPath(path).ToUpperInvariant());
+
+    // The original event-key formula includes the raw session ID. Restore it from the already
+    // fingerprint-verified source on append so old archived copies still deduplicate, without storing that ID.
+    internal async Task<string?> ReadCheckpointSessionAsync(Stream stream, long offset, CancellationToken cancellationToken)
+    {
+        if (offset < 0 || offset >= stream.Length) return null;
+        stream.Position = offset;
+        using var reader = new BoundedUtf8LineReader(stream, MaxLineBytes, offset, _bufferPool);
+        if (await reader.ReadLineAsync(cancellationToken) is not { IsOversized: false } line) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(line.Bytes);
+            var root = document.RootElement;
+            return root.ValueKind == JsonValueKind.Object && ReadString(root, "type") == "session_meta"
+                ? ReadSessionId(root) : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    private static string? ReadSessionId(JsonElement root) =>
+        root.TryGetProperty("payload", out var payload) && payload.ValueKind == JsonValueKind.Object
+        && ReadString(payload, "id") is { Length: > 0 and <= MaxSessionIdChars } id
+        && !string.IsNullOrWhiteSpace(id) ? id : null;
+
+    internal static string? SessionHash(string? threadId) =>
+        Guid.TryParseExact(threadId, "D", out var id) && id != Guid.Empty ? Hash(id.ToString("D")) : null;
 
     private static bool IsTokenCount(JsonElement root, out JsonElement payload)
     {
@@ -247,7 +314,7 @@ public sealed class RolloutParser
                && ReadString(payload, "type") == "token_count";
     }
 
-    private static DateTimeOffset? ReadTimestamp(JsonElement root)
+    internal static DateTimeOffset? ReadTimestamp(JsonElement root)
     {
         var text = ReadString(root, "timestamp") ?? ReadString(root, "created_at");
         if (DateTimeOffset.TryParse(text, out var parsed))
@@ -255,7 +322,8 @@ public sealed class RolloutParser
             return parsed;
         }
 
-        if (!root.TryGetProperty("timestamp", out var value) || !value.TryGetInt64(out var unixMilliseconds))
+        if (!root.TryGetProperty("timestamp", out var value) || value.ValueKind != JsonValueKind.Number
+            || !value.TryGetInt64(out var unixMilliseconds))
         {
             return null;
         }
@@ -267,23 +335,25 @@ public sealed class RolloutParser
             : null;
     }
 
-    private static UsageNumbers? ReadUsage(JsonElement info, string name)
+    internal static UsageNumbers? ReadUsage(JsonElement info, string name)
     {
         if (!info.TryGetProperty(name, out var usage) || usage.ValueKind != JsonValueKind.Object)
         {
             return null;
         }
 
-        return TryReadFirstLong(usage, out var input, "input_tokens", "prompt_tokens", "input")
-               && TryReadFirstLong(usage, out var cached, "cached_input_tokens", "cache_read_input_tokens", "cached_tokens")
-               && TryReadFirstLong(usage, out var output, "output_tokens", "completion_tokens", "output")
-               && TryReadFirstLong(usage, out var reasoning, "reasoning_output_tokens", "reasoning_tokens")
-               && TryReadFirstLong(usage, out var total, "total_tokens")
-            ? new UsageNumbers(input, cached, output, reasoning, total)
+        var fields = UsageFields.None;
+        return TryReadFirstLong(usage, ref fields, UsageFields.Input, out var input, "input_tokens", "prompt_tokens", "input")
+               && TryReadFirstLong(usage, ref fields, UsageFields.CachedInput, out var cached, "cached_input_tokens", "cache_read_input_tokens", "cached_tokens")
+               && TryReadFirstLong(usage, ref fields, UsageFields.Output, out var output, "output_tokens", "completion_tokens", "output")
+               && TryReadFirstLong(usage, ref fields, UsageFields.Reasoning, out var reasoning, "reasoning_output_tokens", "reasoning_tokens")
+               && TryReadFirstLong(usage, ref fields, UsageFields.None, out var total, "total_tokens")
+            ? new UsageNumbers(input, cached, output, reasoning, total, fields)
+                { HasReportedTotal = usage.TryGetProperty("total_tokens", out _) }
             : null;
     }
 
-    private static bool TryReadFirstLong(JsonElement element, out long result, params string[] names)
+    private static bool TryReadFirstLong(JsonElement element, ref UsageFields fields, UsageFields field, out long result, params string[] names)
     {
         foreach (var name in names)
         {
@@ -292,13 +362,14 @@ public sealed class RolloutParser
                 continue;
             }
 
-            if (!value.TryGetInt64(out var number) || number < 0 || number > MaxTokenValue)
+            if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out var number) || number < 0 || number > MaxTokenValue)
             {
                 result = 0;
                 return false;
             }
 
             result = number;
+            fields |= field;
             return true;
         }
 
@@ -308,10 +379,10 @@ public sealed class RolloutParser
 
     private static bool TryResolveTotal(UsageNumbers usage, out long total)
     {
-        if (usage.Total > 0)
+        if (usage.HasReportedTotal || usage.Total > 0)
         {
             total = usage.Total;
-            return true;
+            return total <= MaxTokenValue;
         }
 
         try
@@ -326,7 +397,7 @@ public sealed class RolloutParser
         }
     }
 
-    private static string? ReadString(JsonElement element, string name)
+    internal static string? ReadString(JsonElement element, string name)
         => element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
@@ -344,27 +415,116 @@ public sealed class RolloutParser
         return true;
     }
 
-    private static string Hash(string value)
+    internal static string Hash(string value)
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
 
-    private sealed record UsageNumbers(long Input, long CachedInput, long Output, long Reasoning, long Total)
+    internal sealed record UsageNumbers(long Input, long CachedInput, long Output, long Reasoning, long Total, UsageFields Fields)
     {
-        public bool IsEmpty => Input == 0 && Output == 0 && Total == 0;
+        public bool HasReportedTotal { get; init; }
+        public long? ComparableTotal => HasReportedTotal ? Total
+            : Fields.HasFlag(UsageFields.Input | UsageFields.Output) && Input + Output <= MaxTokenValue ? Input + Output : null;
         public string Signature => $"{Input}:{CachedInput}:{Output}:{Reasoning}:{Total}";
 
-        public UsageNumbers DifferenceFrom(UsageNumbers previous)
+        public bool PrimaryCounterDecreased(UsageNumbers? previous) => previous is not null &&
+            ((Fields.HasFlag(UsageFields.Input) && previous.Fields.HasFlag(UsageFields.Input) && Input < previous.Input)
+            || (Fields.HasFlag(UsageFields.Output) && previous.Fields.HasFlag(UsageFields.Output) && Output < previous.Output));
+
+        public UsageNumbers DifferenceFrom(UsageNumbers? previous, long? totalDelta)
         {
-            if (Input < previous.Input || Output < previous.Output || Total < previous.Total)
+            var comparable = Fields & (previous?.Fields ?? UsageFields.None);
+            long Delta(UsageFields field, long current, long prior)
             {
-                return this;
+                if (comparable.HasFlag(field) && current >= prior) return current - prior;
+                comparable &= ~field;
+                return 0;
+            }
+            var input = Delta(UsageFields.Input, Input, previous?.Input ?? 0);
+            var cached = Delta(UsageFields.CachedInput, CachedInput, previous?.CachedInput ?? 0);
+            var output = Delta(UsageFields.Output, Output, previous?.Output ?? 0);
+            var reasoning = Delta(UsageFields.Reasoning, Reasoning, previous?.Reasoning ?? 0);
+            if (totalDelta is { } tokens && (input + output > tokens
+                || (comparable.HasFlag(UsageFields.Input | UsageFields.Output) && input + output != tokens)))
+                return new(0, 0, 0, 0, tokens, UsageFields.None) { HasReportedTotal = true };
+            return new(input, cached, output, reasoning, totalDelta ?? input + output, comparable) { HasReportedTotal = true };
+        }
+    }
+
+    // Component counters are comparable only on adjacent reports. The separately checkpointed
+    // overall amount also includes partial intervals, so a returning absolute total only adds the unseen remainder.
+    private sealed class CumulativeCounters
+    {
+        public string Signature { get; private set; }
+        public UsageNumbers? Previous { get; private set; }
+        public long? Accounted { get; private set; }
+        public long? LastAbsolute { get; private set; }
+
+        public CumulativeCounters(RolloutParserCheckpoint checkpoint)
+        {
+            Signature = checkpoint.LastCumulativeSignature;
+            if (checkpoint.PreviousInput.HasValue)
+                Previous = new(checkpoint.PreviousInput.Value, checkpoint.PreviousCachedInput ?? 0, checkpoint.PreviousOutput ?? 0,
+                    checkpoint.PreviousReasoning ?? 0, checkpoint.PreviousTotal ?? 0, (UsageFields)checkpoint.PreviousReportedFields)
+                    { HasReportedTotal = checkpoint.PreviousHasReportedTotal || checkpoint.PreviousTotal > 0 };
+            Accounted = checkpoint.AccountedCumulativeTokens ?? Previous?.ComparableTotal;
+            LastAbsolute = checkpoint.LastComparableTotal ?? Previous?.ComparableTotal;
+        }
+
+        public UsageNumbers? Observe(UsageNumbers? total, UsageNumbers? last, out UsageObservationKind kind)
+        {
+            kind = UsageObservationKind.SingleReport;
+            if (total is not null && !total.HasReportedTotal && (total.Fields & (UsageFields.Input | UsageFields.Output)) == 0)
+                total = null;
+            if (total is null)
+            {
+                if (last is not null && TryResolveTotal(last, out var single) && single > 0)
+                {
+                    Accounted = Math.Min(MaxTokenValue, (Accounted ?? 0) + single);
+                    Previous = null;
+                }
+                return last;
             }
 
-            return new UsageNumbers(
-                Input - previous.Input,
-                Math.Max(CachedInput - previous.CachedInput, 0),
-                Output - previous.Output,
-                Math.Max(Reasoning - previous.Reasoning, 0),
-                Math.Max(Total - previous.Total, 0));
+            var absolute = total.ComparableTotal;
+            var previous = Previous;
+            Previous = total;
+            var repeated = absolute.HasValue && LastAbsolute.HasValue
+                ? absolute.Value == LastAbsolute.Value
+                : previous is not null && Signature == total.Signature
+                    && previous.Fields == total.Fields && previous.HasReportedTotal == total.HasReportedTotal;
+            Signature = total.Signature;
+            if (repeated)
+            {
+                // A replayed older snapshot may lag standalone reports already counted.
+                if (absolute < Accounted) Previous = null;
+                return null;
+            }
+
+            // When both totals cover the same population, their order takes precedence over a changed breakdown.
+            var reset = absolute.HasValue && LastAbsolute.HasValue
+                ? absolute.Value < LastAbsolute.Value : total.PrimaryCounterDecreased(previous);
+            var baseline = !Accounted.HasValue || reset;
+            var usage = last;
+            if (usage is null)
+            {
+                kind = baseline ? UsageObservationKind.CumulativeBaseline : UsageObservationKind.IntervalDelta;
+                usage = baseline ? total : total.DifferenceFrom(previous,
+                    absolute.HasValue ? Math.Max(0, absolute.Value - Accounted!.Value) : null);
+            }
+            if (reset) { Accounted = null; LastAbsolute = null; }
+            if (TryResolveTotal(usage, out var counted))
+                Accounted = Math.Min(MaxTokenValue, (Accounted ?? 0) + counted);
+            if (absolute.HasValue)
+            {
+                LastAbsolute = absolute;
+                Accounted = Math.Max(Accounted ?? 0, absolute.Value);
+            }
+            else if (last is not null)
+            {
+                // A single report deliberately excludes spending before that report, even when the
+                // accompanying cumulative snapshot only establishes a lower bound on that earlier balance.
+                Accounted = Math.Max(Accounted ?? 0, Math.Min(MaxTokenValue, total.Input + total.Output));
+            }
+            return usage;
         }
     }
 

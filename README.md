@@ -8,17 +8,19 @@ Windows 原生系统托盘应用，用本地 Codex 记录和官方 `codex app-se
 
 ## 当前功能
 
-- 通用每周额度、重置时间与按 7 天平均的消耗速度预测；服务端返回有效的 5 小时窗口时，在总览顶部自动显示通用 5 小时额度，否则整行隐藏。
-- Spark 独立的 5 小时/每周额度；只对 Pro 及以上账户显示，并且必须由服务端返回 Spark 配额。
-- 官方月度、7 天和 30 天总量只汇总 `account/usage/read` 返回的每日 Token；“今天”在官方当天桶尚未生成时可显示带“≈”的本地临时统计，官方值到达后立即替换且绝不相加。本地模型、缓存与成本分析仍独立显示。
-- 按本地日志样本统计模型 Token、缓存命中率和 API 等价成本；成本使用“≈”标记，并显示本地样本的公开价格覆盖率，不给未公开定价的内部模型猜价格。
-- 模型页支持“今天 / 7 天 / 30 天”真实时间筛选、排行进度条和用量环形图。
-- 区分非缓存输入、缓存输入、可见输出和推理 Token，避免重复相加。
-- 每次应用运行时并发读取一次 OpenAI 官方模型文档的 Markdown 价格表；只有全部支持模型都成功时才原子更新完整缓存，部分成功只用于本次合并展示，不覆盖完整缓存。
-- SQLite 保存本地历史；模型页将今天 / 最近 7 天 / 最近 30 天所选区间的本地总 Token、当前 API 等价成本（按实际缓存价）、缓存命中、缓存节省和“同等 Token 不使用缓存时”的 API 等价成本集中显示，并明确标注价格来自本次启动获取、缓存或内置快照。历史页默认当前月，也可按月前后切换、显式选择年/月或选择含首尾的自定义日期区间；相同日历区间的本机样本卡同样比较当前缓存价成本与同等 Token 无缓存成本。官方区间汇总与本地样本始终分开；离线启动或官方每日用量暂时失败时显示缓存/混合新鲜度、最近成功时间及覆盖截至日期。
+三个页面共用一条侧栏。新安装默认使用近黑主题，可在设置中切换浅色和中英文。
+
+- **额度总览** 展示套餐、周额度余额和下次重置时间。「本周时间已过」表示七天额度周期已走过的比例。Plus 在服务器提供有效窗口时另显示 5 小时额度。
+- **请求明细** 默认按时间倒序列出本机记录，可按日期、匿名会话和模型筛选。每行显示输入、其中命中的缓存、输出、缓存率和 API 估价。悬停或键盘聚焦金额可查看模型的三档单价。
+- **整轮输出均速** 将一次提问至完成期间的全部输出 Token 除以该轮耗时，包含推理和工具等待。例如整轮输出 600 Token、耗时 12 秒，显示为 `50.0 tok/s`。同一轮多次调用只在最后一条可关联记录上显示速度。缺少可靠计数或时间时显示「—」。
+- **用量分析** 独立展示官方每日用量与同一日历区间内的本机样本。可查看官方趋势、模型排行、Token 组成、缓存节省及无缓存估价，或从某个模型进入对应明细。
+- 官方总量只累加 `account/usage/read` 的每日返回值。缓存率按缓存输入占所有输入的比例计算。推理属于输出，两项都不会重复相加。
+- 启动时读取 OpenAI 官方 Standard 短上下文 API 单价。新增 GPT-6.2 Astra 和 Sol 的内置价格，经 2026-12-01 核对。单价不含 Fast、长上下文、cache-write 或区域附加费。[Astra 官方价格](https://developers.openai.com/api/docs/models/gpt-6.2-astra) · [Sol 官方价格](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
+- 只有全部支持模型成功读取时才更新完整价格缓存。定价覆盖率按有单价、且输入、缓存和输出足以计算成本的用量记录统计。其余记录仍计入本机 Token 总量，估价显示「—」。
+- 重置卡历史默认折叠，可按月份筛选最近 30 条观察记录，统计发放、使用和过期次数；推测记录与统计覆盖范围均有标注。
 - 重置卡详情显示可用次数、授予时间、有效期、最近到期时间，以及本地观察到的发放/使用/过期记录。
 - 可在到期前 7 天、3 天和 1 天发送 Windows 托盘通知；同一到期阈值在单次运行中只提醒一次。
-- 顶栏设置浮层可切换浅色/暗黑模式、中文/英文，并可明确开启“开机自动启动（后台运行）”；偏好保存在本地并在下次启动时恢复，自启动默认关闭且不需要管理员权限。
+- 侧栏设置提供主题、语言、通知、更新检查和开机启动选项。偏好保存在本机，开机启动默认关闭。
 - 默认匿名检查本仓库的最新正式 GitHub Release；一次成功检查后的 24 小时内不会重复自动联网，失败后可在后续启动重试，手动检查不受该间隔限制。检查只读取版本和官方发布页地址，应用不会下载更新文件，也不会替换、移动或删除安装目录。有新版本时标题栏提示，用户可打开官方 Release 页面或延后提醒；自动检查可在设置中关闭。
 - 启动后每 15 分钟自动刷新；只有 app-server 进程级失败或三个账户方法全部失败才按 15 / 30 / 60 / 120 分钟全局退避，单个方法失败只让对应数据分区回退到历史值；手动刷新有 2 分钟冷却。
 - 若服务端返回“有可用重置卡”但暂缺单卡明细，同一轮刷新最多补查 2 次；这些查询仍是只读操作，不会调用模型或消耗 Token。
@@ -28,7 +30,7 @@ Windows 原生系统托盘应用，用本地 Codex 记录和官方 `codex app-se
 ## 数据来源与隐私
 
 - 配额、套餐、官方每日总量和重置卡：仅启动本机受信任的 OpenAI Codex 可执行文件并通过标准输入/输出运行 `codex app-server --stdio`，不直接读取或复制 `auth.json`。
-- 模型、输入/输出、缓存和推理拆分：只读扫描 `%USERPROFILE%\.codex\sessions` 与 `archived_sessions` 下的 rollout JSONL。
+- 模型、Token 和整轮计时取自 `%USERPROFILE%\.codex\sessions` 与 `archived_sessions` 下的 rollout JSONL。明细使用本机匿名会话编号。
 - 本地数据库与价格快照：`%LOCALAPPDATA%\CodexUsageMonitor`。
 - SQLite 会保存 rollout 来源的哈希标识和解析 checkpoint（其中可能包含本地 session id），以及 quota、重置卡和每日用量元数据；不会保存提示词或会话正文。当前版本默认长期保留这些统计，没有自动保留期或界面内清理按钮；需要清空时，请先退出应用，再删除该目录中的 `usage.db`、`usage.db-wal` 和 `usage.db-shm`。
 - 除了启动时访问 OpenAI 官方价格页，不上传本地会话内容。
@@ -36,9 +38,9 @@ Windows 原生系统托盘应用，用本地 Codex 记录和官方 `codex app-se
 - 刷新只执行本地文件扫描和账户/额度读取，不创建模型推理请求，也不消耗模型 Token；它仍会产生少量经过 Codex 身份验证的元数据读取。
 - 重置卡提醒只使用服务端返回的 `expiresAt`。如果服务端只返回次数或授予时间，应用不会推算有效期，提醒开关会暂时禁用。
 
-> `account/read`、`account/rateLimits/read` 和 `account/usage/read` 是本机 Codex app-server 的可变协议依赖，不属于本项目能够保证稳定兼容的公开 API。通用 5 小时/每周额度、Spark、重置卡、汇总和每日用量会按返回字段判断可用性；方法不存在、空数组、字段变化或进程启动失败时，只把受影响分区标为“不可用”或展示带时间的上次成功值，本地 rollout Token/成本刷新仍会继续。
+> `account/read`、`account/rateLimits/read` 和 `account/usage/read` 是本机 Codex app-server 的可变协议依赖，不属于本项目能够保证稳定兼容的公开 API。通用 5 小时/每周额度、重置卡、汇总和每日用量会按返回字段判断可用性；方法不存在、空数组、字段变化或进程启动失败时，只把受影响分区标为“不可用”或展示带时间的上次成功值，本地 rollout Token/成本刷新仍会继续。
 
-安全边界：应用不会从任意 `PATH` 目录执行同名程序。环境变量 `CODEX_USAGE_MONITOR_CODEX_PATH` 只接受绝对本地路径，默认候选限制在 Codex 安装/本地复制目录并校验 OpenAI 发布者签名。app-server 单个 stdout JSON 帧上限为 1 MiB 字符，stderr 只保留 64 KiB；六个官方价格响应各自限制为 2 MiB；rollout 单行上限为 1 MiB，并分批持久化。
+安全边界：应用不会从任意 `PATH` 目录执行同名程序。环境变量 `CODEX_USAGE_MONITOR_CODEX_PATH` 只接受绝对本地路径，默认候选限制在 Codex 安装/本地复制目录并校验 OpenAI 发布者签名。app-server 单个 stdout JSON 帧上限为 1 MiB 字符，stderr 只保留 64 KiB；各模型官方价格响应各自限制为 2 MiB；rollout 单行上限为 1 MiB，并分批持久化。
 
 ## 下载与校验
 
@@ -48,10 +50,10 @@ Windows 原生系统托盘应用，用本地 Codex 记录和官方 `codex app-se
 
 用户数据和设置位于 `%LOCALAPPDATA%\CodexUsageMonitor`，不需要从旧安装目录复制。旧程序目录以及早期版本可能留下的同级 `.update-backup-*` / `.update-failed-*` 目录完全由用户自行审阅和处理；应用不会自动移动或删除它们。
 
-下载后可在文件所在目录核对 SHA-256（下面以 `0.2.1` 为例）：
+下载后可在文件所在目录核对 SHA-256（下面以 `0.3.0` 为例）：
 
 ```powershell
-Get-FileHash .\CodexUsageMonitor-0.2.1-win-x64.zip -Algorithm SHA256
+Get-FileHash .\CodexUsageMonitor-0.3.0-win-x64.zip -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```
 
@@ -72,21 +74,14 @@ Get-Content .\SHA256SUMS.txt
 需要 Windows 10/11 和仓库 `global.json` 固定的 .NET SDK 8.0.424。自包含发布运行时固定为 .NET 8.0.30：
 
 ```powershell
-dotnet restore CodexUsageMonitor.sln -r win-x64 --locked-mode
-dotnet build CodexUsageMonitor.sln
+dotnet restore src\CodexUsageMonitor\CodexUsageMonitor.csproj -r win-x64 --locked-mode
+dotnet build src\CodexUsageMonitor\CodexUsageMonitor.csproj
 dotnet run --project src\CodexUsageMonitor\CodexUsageMonitor.csproj -- --show
-dotnet test CodexUsageMonitor.sln -c Release -m:1 --no-restore
 ```
 
-匿名性能回归基准只生成确定性的临时 JSONL，不读取真实 `.codex` 或现有 `usage.db`：
+双击打开窗口，重复启动会唤起已有实例。点击窗口外或点最小化可收起到托盘。左键托盘图标重新打开，右键可刷新、访问数据目录或退出。`--hidden` 用于后台启动，`--page=requests` 和 `--page=analysis` 直接进入明细或分析，原有 `models`、`reset`、`history` 页面参数仍可用。
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\measure-performance.ps1
-```
-
-双击启动时会直接显示窗口；重复启动会唤醒已有窗口，不会创建多个托盘实例。点击窗口外会自动收起到托盘，标题区空白位置可拖动窗口，右上角减号可手动收起，齿轮按钮会在导航上方打开设置浮层，不会移动“总览 / 模型 / 历史”标签。左键托盘图标可重新打开，右键会显示玻璃风格菜单，可打开、刷新、访问数据目录或退出。需要开机静默启动时使用 `--hidden`；`--page=models`、`--page=reset` 和 `--page=history` 可直接打开对应页面。
-
-开机自启动默认关闭。用户在顶栏设置浮层开启后，应用只写入当前用户注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 下名为 `CodexUsageMonitor` 的独占值，内容为带引号的当前 EXE 绝对路径和 `--hidden` 参数；不会使用 `cmd.exe`、PowerShell、计划任务或管理员权限，也不会读取、覆盖或删除其他软件的启动项。关闭开关只删除该值；软件移动目录后，下次运行会在开关仍启用时把自己的值更新到当前位置。若界面无法关闭，可退出应用后运行：
+开机自启动默认关闭。用户在侧栏设置浮层开启后，应用只写入当前用户注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 下名为 `CodexUsageMonitor` 的独占值，内容为带引号的当前 EXE 绝对路径和 `--hidden` 参数；不会使用 `cmd.exe`、PowerShell、计划任务或管理员权限，也不会读取、覆盖或删除其他软件的启动项。关闭开关只删除该值；软件移动目录后，下次运行会在开关仍启用时把自己的值更新到当前位置。若界面无法关闭，可退出应用后运行：
 
 ```powershell
 reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v CodexUsageMonitor /f
@@ -97,19 +92,19 @@ Windows 11 使用系统 Desktop Acrylic 和原生圆角；不支持该效果的�
 ## 便携发布
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -Version 0.2.1
+powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -Version 0.3.0
 ```
 
 正式打包拒绝脏工作树。开发中的本地验证必须显式使用 `-Preview`，并建议把输出放在临时目录，避免覆盖已有 `dist`：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 `
-  -Version 0.2.1 -Preview -OutputRoot "$env:TEMP\CodexUsageMonitor-preview"
+  -Version 0.3.0 -Preview -OutputRoot "$env:TEMP\CodexUsageMonitor-preview"
 ```
 
 目标电脑无需安装 Python 或 .NET Runtime；解压版本化 ZIP 后直接运行 `CodexUsageMonitor.exe`。目标电脑需要已经登录并能运行 Codex；统计会读取该电脑自己的本地历史。
 
-发布脚本严格执行 locked restore → tests → self-contained 多文件 publish → 可选 Authenticode 签名 → 签名校验 → 文档/许可证/发布运行时 SBOM → ZIP → SHA-256。ZIP 包含完整 EXE、DLL、`.deps.json`、`.runtimeconfig.json` 和原生运行时文件；脚本逐文件验证 publish、打包暂存目录与 ZIP 内容一致，并确认 README、项目 MIT LICENSE、第三方 NOTICE、`licenses/`、release metadata 和 CycloneDX SBOM 均为同一版本。该 SBOM 只描述实际发布的应用、运行时依赖和内嵌字体，不包含未随包分发的测试依赖。
+发布脚本严格执行 locked restore → self-contained 多文件 publish → 可选 Authenticode 签名 → 签名校验 → 文档/许可证/发布运行时 SBOM → ZIP → SHA-256。ZIP 包含完整 EXE、DLL、`.deps.json`、`.runtimeconfig.json` 和原生运行时文件；脚本逐文件验证 publish、打包暂存目录与 ZIP 内容一致，并确认 README、项目 MIT LICENSE、第三方 NOTICE、`licenses/`、release metadata 和 CycloneDX SBOM 均为同一版本。该 SBOM 只描述实际发布的应用、运行时依赖和内嵌字体，不包含未随包分发的测试依赖。
 
 如有签名证书，可传入绝对 `-SignToolPath` 与 `-CertificateThumbprint`；签名发生在压缩和最终哈希之前。没有证书时脚本明确报告 `NotSigned`，不会伪造签名。
 
@@ -129,12 +124,12 @@ powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 `
 
 ## 统计口径
 
-- “官方本月 Tokens”和模型页“官方 Tokens”仅为对应日期范围内官方每日返回值之和，与历史页每日列表使用相同数据源。SQLite 只存储官方返回值，同一天刷新时覆盖旧值，不把本地事件或历史累计汇总再加进去。
-- 总览不再重复展示自然月本地日志统计；本地分析集中在模型页并全部跟随同一个时间选择。“同等 Token 不使用缓存时”的 API 等价成本只把缓存输入改按普通输入价，总 Token、输出和模型组合保持不变；在正常公开价格下，它等于当前估算加缓存节省。两种成本都是公开 API 单价情景估算，不是订阅账单。
-- 历史页按月或自定义区间的开始、结束日期均包含在内；结束日期不能晚于最新快照的本地日期。官方区间卡只对实际返回日计算合计、返回天数、平均值和峰值；官方明确返回的零值计作一天，缺失日期则不补零。
-- 官方每日卡右上角可切换列表/趋势图，默认列表，选择仅在本次运行保留。趋势图按真实日期间隔显示折线和浅色面积，缺失日期断开；悬停或聚焦后用左右方向键、Home/End 查看准确日期与 Token。修改日期后需点击“应用区间”，刷新或切语言不会替你应用待确认的日期；切换图形不会新增数据查询。
-- 历史页“本地日志样本”对完全相同的本地日历区间单独读取现有 SQLite 事件，以 2×2 显示样本 Token、当前 API 等价成本、缓存命中与同等 Token 无缓存成本，缓存节省作为辅助关系行，并继续显示同一组已定价模型的覆盖率和价格来源。无缓存情景只把缓存输入改按普通输入价，总 Token、输出和模型组合不变；切换区间不会请求 app-server 或改写官方日用量，这部分也不代表官方账单。
-- 官方没有返回的日期不按零处理，也不用本地日志补齐月度、7 天、30 天或历史；界面显示已返回天数、截至日期及获取/缓存时间。唯一例外是模型页“今天”：当天官方桶缺失时显示明确标注的本机 rollout 临时样本，官方零值或缓存值仍优先，后续官方值到达后直接替换而不相加。
+- 官方本月、7 天、30 天及自选区间均使用同一组官方日桶。同一天的新值替换缓存旧值。离线或部分成功时显示缓存来源、覆盖日期和最近成功时间。
+- 用量分析按同一区间独立读取 SQLite 中的本机事件。无缓存成本保留原输入、输出和模型组合，把缓存输入按普通输入价计算。两种成本均为公开 API 等价估算。
+- 自定义日期区间包含首尾两天，截至最新快照的本地日期。日均仅以官方已返回的天数为分母，明确返回的零算一天，缺日保持空白。
+- 官方每日卡右上角可切换列表/趋势图，侧栏首次进入时展示最近 7 天趋势，切换选择在本次运行保留。趋势图按真实日期间隔显示折线和浅色面积，缺失日期断开；悬停或聚焦后用左右方向键、Home/End 查看准确日期与 Token。修改日期后需点击“应用区间”，刷新或切语言不会替你应用待确认的日期；切换图形不会新增数据查询。
+- 一条本机记录可能是明确的单次用量、相邻累计读数的区间增量，或首次观测的累计基线。后两类在明细中标注来源。缓存或输出字段缺失时保留空值。
+- 查看今天时，当天官方桶缺失可单独显示本机临时统计，官方零值或缓存值始终优先。官方值到达后替换临时显示。
 - 本地模型排行、Token 组成、缓存命中和 API 等价成本属于独立的日志样本分析，不是官方总量的拆分；模型占比和定价覆盖率的分母也仅是本地样本。
 - 缓存输入是输入 Token 的子集；非缓存输入为 `input - cached_input`。
 - 推理 Token 是输出 Token 的子集；可见输出为 `output - reasoning_output`。
@@ -142,4 +137,4 @@ powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 `
 - 同一累计快照会按会话与累计计数去重；每个已处理前缀保存 SHA-256 指纹，检测到追加时只有旧前缀指纹匹配才从 checkpoint 继续解析。
 - 首次运行可能需要扫描较多历史文件；后续以长度、修改时间和文件身份快速跳过未变化来源，不会每 15 分钟重读全部历史。截断、文件替换、常规原地改写或追加时前缀不匹配会安全重建来源索引；刻意保持“同长度且同修改时间”的原地篡改不会在稳态轮询中主动重读，后续元数据变化时才会被重新验证。
 - 全量重建先分批写入暂存表；只有完整解析成功后，才在单一 SQLite 事务中原子替换正式事件与 checkpoint。取消、I/O 异常或进程崩溃会保留上一次完整索引。
-- 本地 Token/缓存统计来自 rollout 的 `token_count.last_token_usage`，是日志聚合值；API 等价成本不是订阅账单，也暂未处理超长上下文加价、区域加价或未公开定价模型。
+- 整轮计时仅关联同一会话、同一轮次且可核对的计数记录。首响应指首个模型 Token，可能属于推理。区间均速按可测速轮次的总输出除以总耗时计算。

@@ -58,7 +58,17 @@ public sealed partial class PriceCatalogService : IPriceCatalogService
         }
 
         var cached = await LoadCacheAsync(cancellationToken);
-        var baseline = cached ?? CreateBuiltInSnapshot();
+        var builtIn = CreateBuiltInSnapshot();
+        var baseline = builtIn;
+        if (cached is not null && cached.UpdatedAt >= builtIn.UpdatedAt)
+        {
+            var missing = builtIn.Prices.Where(pair => !cached.Prices.ContainsKey(pair.Key)).ToArray();
+            baseline = missing.Length == 0 ? cached : cached with
+            {
+                Prices = cached.Prices.Concat(missing).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase),
+                StatusMessage = "使用最近成功的价格快照，新模型使用内置价格"
+            };
+        }
         if (parsed.Count == 0)
         {
             return _sessionSnapshot = baseline;
@@ -224,6 +234,13 @@ public sealed partial class PriceCatalogService : IPriceCatalogService
     {
         var prices = new[]
         {
+            new TokenPrice("gpt-6.2-astra", 8m, 0.4m, 40m),
+            new TokenPrice("gpt-6.2-sol", 2m, 0.1m, 10m),
+            new TokenPrice("gpt-6-astra", 10m, 1m, 50m),
+            new TokenPrice("gpt-6.1-sol", 2m, 0.1m, 10m),
+            new TokenPrice("gpt-6.1-terra", 1m, 0.05m, 5m),
+            new TokenPrice("gpt-6-sol", 2m, 0.2m, 10m),
+            new TokenPrice("gpt-6-luna", 0.1m, 0.01m, 0.5m),
             new TokenPrice("gpt-5.6-sol", 4m, 0.4m, 20m),
             new TokenPrice("gpt-5.6-terra", 2m, 0.2m, 12m),
             new TokenPrice("gpt-5.6-luna", 0.2m, 0.02m, 1.2m),
@@ -234,10 +251,10 @@ public sealed partial class PriceCatalogService : IPriceCatalogService
 
         return new PricingSnapshot(
             prices,
-            new DateTimeOffset(2026, 8, 24, 0, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero),
             OfficialPricingUri,
             false,
-            statusMessage ?? "官方价格刷新失败，使用 2026-08-24 内置价格");
+            statusMessage ?? "官方价格刷新失败，使用 2026-12-01 内置价格");
     }
 
     private static void EnsureOfficialUri(Uri uri)
@@ -251,6 +268,13 @@ public sealed partial class PriceCatalogService : IPriceCatalogService
 
     private static readonly string[] ModelDefinitions =
     {
+        "gpt-6.2-astra",
+        "gpt-6.2-sol",
+        "gpt-6-astra",
+        "gpt-6.1-sol",
+        "gpt-6.1-terra",
+        "gpt-6-sol",
+        "gpt-6-luna",
         "gpt-5.6-sol",
         "gpt-5.6-terra",
         "gpt-5.6-luna",

@@ -19,12 +19,18 @@ public partial class MainWindow : System.Windows.Window
         InitializeComponent();
         DataContext = viewModel;
         SourceInitialized += (_, _) => WindowBackdrop.Apply(this, ThemeManager.IsDarkMode);
+        WindowFrame.SizeChanged += (_, size) =>
+        {
+            RailColumn.Width = new GridLength(size.NewSize.Width < 700 ? 68 : 84);
+            SyncStatusText.Visibility = size.NewSize.Width < 590 ? Visibility.Collapsed : Visibility.Visible;
+        };
         Deactivated += (_, _) => HandleDeactivated();
         Loaded += (_, _) => UpdateUpdateEntryExpansion();
     }
 
     private void HandleDeactivated()
     {
+        MetricHint.Dismiss(Dispatcher);
         SettingsPopup.IsOpen = false;
         UpdatePopup.IsOpen = false;
         Hide();
@@ -34,7 +40,8 @@ public partial class MainWindow : System.Windows.Window
     {
         if (e.ChangedButton == MouseButton.Left && !IsInsideButton(e.OriginalSource as DependencyObject))
         {
-            DragMove();
+            if (e.ClickCount == 2) ToggleMaximized();
+            else DragMove();
         }
     }
 
@@ -44,6 +51,10 @@ public partial class MainWindow : System.Windows.Window
         UpdatePopup.IsOpen = false;
         Hide();
     }
+
+    private void MaximizeButton_Click(object sender, RoutedEventArgs e) => ToggleMaximized();
+
+    private void ToggleMaximized() => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
     private void SettingsButton_Click(object sender, RoutedEventArgs e)
         => ToggleSettingsPopup((WpfButton)sender);
@@ -172,6 +183,11 @@ public partial class MainWindow : System.Windows.Window
 
         if (e.Key == System.Windows.Input.Key.Escape)
         {
+            if (MetricHint.Dismiss(Dispatcher))
+            {
+                e.Handled = true;
+                return;
+            }
             if (UpdatePopup.IsOpen)
             {
                 _returnFocusToUpdateEntry = true;
@@ -181,7 +197,7 @@ public partial class MainWindow : System.Windows.Window
             {
                 SettingsPopup.IsOpen = false;
             }
-            else if (HistoryPage.HasOpenInputPopup)
+            else if (HistoryPage.HasOpenInputPopup || ResetPage.HasOpenInputPopup || RequestsPage.HasOpenInputPopup)
             {
                 // Let the native input handle Escape before page navigation, including date cancellation.
                 base.OnPreviewKeyDown(e);

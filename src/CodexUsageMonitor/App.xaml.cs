@@ -28,6 +28,7 @@ public partial class App : System.Windows.Application
         base.OnStartup(e);
         ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
         LocalizationManager.Apply(isEnglish: false);
+        ThemeManager.Apply(isDarkMode: true);
         var showOnStart = ResolveShowOnStart(
             e.Args,
             Environment.GetEnvironmentVariable("CODEX_USAGE_MONITOR_SHOW_ON_START") == "1");
@@ -75,6 +76,15 @@ public partial class App : System.Windows.Application
         else if (requestedPage?.Equals("history", StringComparison.OrdinalIgnoreCase) == true)
         {
             viewModel.ShowHistoryCommand.Execute(null);
+        }
+
+        else if (requestedPage?.Equals("analysis", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            viewModel.ShowAnalysisCommand.Execute(null);
+        }
+        else if (requestedPage?.Equals("requests", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            viewModel.ShowRequestsCommand.Execute(null);
         }
 
         viewModel.QuitRequested += (_, _) => ShutdownApplication();

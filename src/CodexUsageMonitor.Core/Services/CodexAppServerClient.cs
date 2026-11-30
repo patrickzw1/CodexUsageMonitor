@@ -70,7 +70,6 @@ public sealed class CodexAppServerClient : ICodexAppServerClient
         var accountComplete = false;
         var generalFiveHourQuotaComplete = false;
         var generalWeeklyQuotaComplete = false;
-        var sparkQuotaComplete = false;
         var resetCountComplete = false;
         var resetDetailsComplete = false;
         var usageSummaryComplete = false;
@@ -123,7 +122,6 @@ public sealed class CodexAppServerClient : ICodexAppServerClient
                 quota = quotaResult.Snapshot;
                 generalFiveHourQuotaComplete = quotaResult.GeneralFiveHourComplete;
                 generalWeeklyQuotaComplete = quotaResult.GeneralWeeklyComplete;
-                sparkQuotaComplete = quotaResult.SparkComplete;
                 resetCountComplete = quotaResult.ResetCreditCountComplete;
                 resetDetailsComplete = quotaResult.ResetCreditDetailsComplete;
                 successfulMethodCount++;
@@ -235,7 +233,7 @@ public sealed class CodexAppServerClient : ICodexAppServerClient
                 accountComplete,
                 generalFiveHourQuotaComplete,
                 generalWeeklyQuotaComplete,
-                sparkQuotaComplete,
+                false,
                 resetCountComplete,
                 resetDetailsComplete,
                 usageSummaryComplete,

@@ -82,9 +82,38 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
 
         var fromUtc = UsageTimeRanges.StartOfLocalDayUtc(startInclusive, _timeZone);
         var toUtc = UsageTimeRanges.StartOfLocalDayUtc(endInclusive.AddDays(1), _timeZone);
-        var events = await _repository.QueryEventsAsync(fromUtc, toUtc, cancellationToken);
-        return UsageCalculator.Aggregate(events, _latestPricing.Prices);
+        var pricing = _latestPricing;
+        return await Task.Run(async () => UsageCalculator.Aggregate(
+            await _repository.QueryEventsAsync(fromUtc, toUtc, cancellationToken), pricing.Prices), cancellationToken);
     }
+
+    public Task<RequestPage> QueryRequestsAsync(RequestFilter filter, RequestCursor? cursor = null,
+        int pageSize = 50, CancellationToken cancellationToken = default)
+    {
+        if (pageSize is < 1 or > 200) throw new ArgumentOutOfRangeException(nameof(pageSize));
+        if (filter.StartDate > filter.EndDate) throw new ArgumentException("Invalid request date range.", nameof(filter));
+        // Microsoft.Data.Sqlite executes reads synchronously even through its async API.
+        return Task.Run(async () =>
+        {
+            await EnsureInitializedAsync(cancellationToken);
+            var from = filter.StartDate is { } start ? UsageTimeRanges.StartOfLocalDayUtc(start, _timeZone) : (DateTimeOffset?)null;
+            var until = filter.EndDate is { } end && end < DateOnly.MaxValue
+                ? UsageTimeRanges.StartOfLocalDayUtc(end.AddDays(1), _timeZone) : (DateTimeOffset?)null;
+            var events = await _repository.QueryRequestEventsAsync(from, until, filter.SessionCode, filter.Model,
+                cursor, pageSize + 1, cancellationToken);
+            var pricing = _latestPricing;
+            var rows = events.Take(pageSize).Select(item => UsageCalculator.PriceRequest(item, pricing.Prices)).ToArray();
+            var next = events.Count > pageSize ? new RequestCursor(rows[^1].Usage.TimestampUtc, rows[^1].Usage.EventKey) : null;
+            return new RequestPage(rows, next);
+        }, cancellationToken);
+    }
+
+    public Task<RequestFilterOptions> GetRequestFilterOptionsAsync(CancellationToken cancellationToken = default) =>
+        Task.Run(async () =>
+        {
+            await EnsureInitializedAsync(cancellationToken);
+            return await _repository.GetRequestFilterOptionsAsync(cancellationToken);
+        }, cancellationToken);
 
     private async Task<DashboardSnapshot> RefreshCoreAsync(
         bool forceAppServer,
@@ -104,6 +133,16 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
         var appServer = await appServerTask;
 
         var storedQuota = await _repository.GetLatestQuotaSnapshotAsync(cancellationToken);
+        if (storedQuota?.Quota.General is { } cachedBucket &&
+            !AppServerResponseParser.IsGeneralBucketIdentity(cachedBucket.LimitId, cachedBucket.LimitName))
+        {
+            storedQuota = storedQuota with
+            {
+                Quota = storedQuota.Quota with { General = null },
+                GeneralFiveHourCapturedAt = null,
+                GeneralWeeklyCapturedAt = null
+            };
+        }
         var completeness = appServer.Completeness;
         var account = completeness.Account && appServer.Account is not null
             ? appServer.Account
@@ -117,9 +156,6 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
             completeness.GeneralFiveHourQuota,
             completeness.GeneralWeeklyQuota,
             nowUtc);
-        var spark = completeness.SparkQuota
-            ? currentQuota?.Spark
-            : storedQuotaValue?.Spark ?? currentQuota?.Spark;
         var resetCount = completeness.ResetCreditCount
             ? currentQuota?.ResetCreditCount
             : storedQuotaValue?.ResetCreditCount ?? currentQuota?.ResetCreditCount;
@@ -136,16 +172,9 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
         var resetDetailsComplete = authoritativeNoResetCredits
             || useCurrentResetDetails
             || !completeness.ResetCreditDetails && storedQuotaValue?.ResetCreditDetailsComplete == true;
-        var quota = general is null && spark is null && resetCount is null && resetCredits.Count == 0
+        var quota = general is null && resetCount is null && resetCredits.Count == 0
             ? null
-            : new QuotaSnapshot(general, spark, resetCount, resetDetailsComplete, resetCredits);
-        var quotaPlan = completeness.GeneralQuota && !string.IsNullOrWhiteSpace(currentQuota?.General?.PlanType)
-            ? currentQuota.General.PlanType
-            : completeness.Account
-                ? appServer.Account?.PlanType
-                : general?.PlanType ?? account?.PlanType;
-        quota = ApplyPlanRules(quotaPlan, quota);
-
+            : new QuotaSnapshot(general, null, resetCount, resetDetailsComplete, resetCredits);
         var accountUpdatedAt = completeness.Account && appServer.Account is not null
             ? appServer.CapturedAt
             : storedQuota?.AccountCapturedAt;
@@ -155,7 +184,6 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
         var generalWeeklyUpdatedAt = completeness.GeneralWeeklyQuota
             ? appServer.CapturedAt
             : storedQuota?.GeneralWeeklyCapturedAt;
-        var sparkUpdatedAt = completeness.SparkQuota ? appServer.CapturedAt : storedQuota?.SparkCapturedAt;
         var resetUpdatedAt = authoritativeNoResetCredits || completeness.ResetCreditDetails
             ? appServer.CapturedAt
             : storedQuota?.ResetCreditsCapturedAt;
@@ -165,7 +193,6 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
         var generalWeeklyStale = !completeness.GeneralWeeklyQuota
                                  && storedQuotaValue?.General?.Weekly is not null
                                  && general?.Weekly is not null;
-        var sparkStale = !completeness.SparkQuota && storedQuotaValue?.Spark is not null && quota?.Spark is not null;
         var resetStale = !authoritativeNoResetCredits
                          && !(completeness.ResetCreditCount && completeness.ResetCreditDetails)
                          && storedQuotaValue is not null
@@ -174,7 +201,6 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
         if (quota is not null
             && (completeness.Account
                 || completeness.GeneralQuota
-                || completeness.SparkQuota
                 || completeness.ResetCreditCount
                 || completeness.ResetCreditDetails))
         {
@@ -185,7 +211,7 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
                 accountUpdatedAt,
                 generalFiveHourUpdatedAt,
                 generalWeeklyUpdatedAt,
-                sparkUpdatedAt,
+                null,
                 resetUpdatedAt,
                 authoritativeNoResetCredits
                     ? new QuotaSnapshot(null, null, 0, true, [])
@@ -195,7 +221,6 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
 
         AddPartitionWarning(warnings, "通用 5 小时额度", generalFiveHourStale, generalFiveHourUpdatedAt);
         AddPartitionWarning(warnings, "周额度", generalWeeklyStale, generalWeeklyUpdatedAt);
-        AddPartitionWarning(warnings, "Spark 额度", sparkStale, sparkUpdatedAt);
         AddPartitionWarning(warnings, "重置卡", resetStale, resetUpdatedAt);
         if (quota is null)
         {
@@ -240,7 +265,7 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
         AddPartitionWarning(warnings, "官方每日用量", dailyStale, dailyUpdatedAt);
 
         var quotaUpdatedAt = Latest(generalFiveHourUpdatedAt, generalWeeklyUpdatedAt) ?? storedQuota?.CapturedAt;
-        var quotaStale = generalFiveHourStale || generalWeeklyStale || sparkStale || resetStale;
+        var quotaStale = generalFiveHourStale || generalWeeklyStale || resetStale;
         var officialUsageUpdatedAt = dailyUpdatedAt ?? summaryUpdatedAt;
         var officialUsageStale = summaryStale || dailyStale;
 
@@ -274,8 +299,8 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
             Freshness = new DashboardPartitionFreshness(
                 generalWeeklyUpdatedAt,
                 generalWeeklyStale,
-                sparkUpdatedAt,
-                sparkStale,
+                null,
+                false,
                 resetUpdatedAt,
                 resetStale,
                 summaryUpdatedAt,
@@ -450,7 +475,7 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
         {
             if (!_initialized)
             {
-                await _repository.InitializeAsync(cancellationToken);
+                await Task.Run(() => _repository.InitializeAsync(cancellationToken), cancellationToken);
                 _initialized = true;
             }
         }
@@ -548,18 +573,6 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
             warnings.Enqueue($"本地 rollout：{exception.Message}");
             return 0;
         }
-    }
-
-    private static QuotaSnapshot? ApplyPlanRules(string? planType, QuotaSnapshot? quota)
-    {
-        if (quota is null)
-        {
-            return null;
-        }
-
-        planType ??= quota.General?.PlanType;
-        var showSpark = PlanCapabilities.ShouldShowSpark(planType, quota.Spark is not null);
-        return quota with { Spark = showSpark ? quota.Spark : null };
     }
 
     private void AddPartitionWarning(

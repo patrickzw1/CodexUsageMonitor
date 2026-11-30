@@ -1,0 +1,67 @@
+using System.Globalization;
+using System.Windows;
+using CodexUsageMonitor.Core.Models;
+
+namespace CodexUsageMonitor.ViewModels;
+
+public sealed class RequestRowViewModel(RequestUsageRow row, bool english)
+{
+    private TokenUsageEvent Usage => row.Usage;
+    private DateTimeOffset LocalTime => Usage.TimestampUtc.ToLocalTime();
+    public string Day => LocalTime.ToString(english ? "MMM d, yyyy" : "yyyy年M月d日",
+        CultureInfo.GetCultureInfo(english ? "en-US" : "zh-CN"));
+    public string Time => LocalTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+    public string Session => Usage.SessionCode ?? (english ? "Unlinked" : "未关联");
+    public string TimeAndSession => Time + " · " + Session;
+    public string Model => Usage.Model == "unknown" ? (english ? "Unknown model" : "未知模型") : Usage.Model;
+    public string Input => Usage.HasInputTokens ? Count(Usage.InputTokens) : "—";
+    public string Cached => Usage.HasCachedInputTokens ? Count(Usage.CachedInputTokens) : "—";
+    public string InputAndCache => Input + " / " + Cached;
+    public string Output => Usage.HasOutputTokens ? Count(Usage.OutputTokens) : "—";
+    public string Reasoning => Usage.HasReasoningTokens ? Count(Usage.ReasoningTokens) : "—";
+    public string CacheRate => Usage.CacheHitPercent is { } rate ? $"{rate:0.#}%" : "—";
+    public string FirstResponse => Seconds(Usage.TurnFirstModelTokenSeconds);
+    public string TurnDuration => Seconds(Usage.TurnDurationSeconds);
+    public string TurnSpeed => FormatSpeed(Usage.TurnOutputTokensPerSecond);
+    public string TurnOutput => Usage.TurnOutputTokens is { } count ? Count(count) + (english ? " tokens" : " Token") : "—";
+    public bool HasTurn => Usage.HasCompletedTurn;
+    public bool HasTimeline => Usage.TurnFirstModelTokenSeconds.HasValue && Usage.TurnDurationSeconds > 0;
+    public GridLength WaitWidth => new(Usage.TurnFirstModelTokenSeconds ?? 0, GridUnitType.Star);
+    public GridLength RemainingWidth => new(Math.Max(0, (Usage.TurnDurationSeconds ?? 0) - (Usage.TurnFirstModelTokenSeconds ?? 0)), GridUnitType.Star);
+    public string Cost => row.EstimatedCostUsd switch
+    {
+        null => "—",
+        > 0m and < 0.00005m => "< $0.0001",
+        var cost => "$" + cost.Value.ToString("0.0000", CultureInfo.InvariantCulture)
+    };
+
+    public string PriceHelp => row.Price is { } price
+        ? (english ? "USD per million tokens" : "每百万 Token 的美元单价") + Environment.NewLine
+            + (english ? "Uncached input " : "未缓存输入 ") + UnitPrice(price.InputPerMillion) + Environment.NewLine
+            + (english ? "Cached input " : "缓存输入 ") + UnitPrice(price.CachedInputPerMillion) + Environment.NewLine
+            + (english ? "Output " : "输出 ") + UnitPrice(price.OutputPerMillion)
+        : english ? "No published price for this model." : "暂无该模型的公开单价。";
+
+    public string SourceLabel => Usage.ObservationKind switch
+    {
+        UsageObservationKind.SingleReport => string.Empty,
+        UsageObservationKind.IntervalDelta => english ? "Interval delta" : "区间增量",
+        UsageObservationKind.CumulativeBaseline => english ? "Cumulative baseline" : "累计基线",
+        _ => english ? "Unverified source" : "来源待确认"
+    };
+
+    public string SourceHelp => Usage.ObservationKind switch
+    {
+        UsageObservationKind.SingleReport => english ? "Usage reported for this call." : "日志明确报告的单次用量。",
+        UsageObservationKind.IntervalDelta => english ? "The change between two cumulative readings may span multiple calls." : "两次累计读数之差，可能涵盖多次调用。",
+        UsageObservationKind.CumulativeBaseline => english ? "The first available cumulative reading may span multiple calls." : "首次可用的累计读数，可能涵盖多次调用。",
+        _ => english ? "The original report type is unknown." : "旧记录未保留用量来源。"
+    };
+
+    public static string FormatSpeed(double? value) => value.HasValue
+        ? value.Value.ToString("0.0", CultureInfo.InvariantCulture) + " tok/s" : "—";
+    private static string Seconds(double? value) => value.HasValue
+        ? value.Value.ToString("0.0", CultureInfo.InvariantCulture) + " s" : "—";
+    private static string Count(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
+    private static string UnitPrice(decimal value) => "$" + value.ToString("0.00####", CultureInfo.InvariantCulture);
+}

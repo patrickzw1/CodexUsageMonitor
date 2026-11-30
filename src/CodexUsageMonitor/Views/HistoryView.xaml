@@ -1,23 +1,22 @@
-<UserControl x:Class="CodexUsageMonitor.Views.HistoryView"
+<UserControl x:Class="CodexUsageMonitor.Views.HistoryView" Foreground="{DynamicResource InkBrush}"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:CodexUsageMonitor"
              xmlns:controls="clr-namespace:CodexUsageMonitor.Controls">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="22,4,22,22">
-            <StackPanel Margin="2,0,2,12">
-                <TextBlock Text="{DynamicResource LocHistoryTrends}" FontSize="20" FontWeight="SemiBold" />
-                <TextBlock Text="{DynamicResource LocHistoryDescription}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0" />
-            </StackPanel>
-
-            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,14">
-                <StackPanel>
-                    <TextBlock Text="{DynamicResource LocHistoryRange}" Style="{StaticResource SectionHeader}" />
-                    <Grid Background="{DynamicResource RangeHostBrush}" Margin="0,-3,0,12">
-                        <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
-                        <ToggleButton x:Name="HistoryMonthModeButton" Content="{DynamicResource LocHistoryMonthMode}" Style="{StaticResource HistoryRangeToggle}" IsChecked="{Binding IsHistoryMonthMode, Mode=OneWay}" Command="{Binding SelectHistoryMonthModeCommand}" />
-                        <ToggleButton x:Name="HistoryCustomModeButton" Grid.Column="1" Content="{DynamicResource LocHistoryCustomMode}" Style="{StaticResource HistoryRangeToggle}" IsChecked="{Binding IsHistoryCustomMode, Mode=OneWay}" Command="{Binding SelectHistoryCustomModeCommand}" />
-                    </Grid>
-
+        <StackPanel Margin="10,19,10,18">
+            <TextBlock Text="{DynamicResource LocAnalysis}" Style="{StaticResource PageTitle}" Margin="15,0,0,13" />
+            <WrapPanel Margin="15,0,5,10">
+                <ComboBox x:Name="HistoryRangePicker" Width="148" Style="{StaticResource HistoryComboBox}" SelectedValuePath="Tag"
+                          SelectedValue="{Binding HistoryRangeKey, Mode=TwoWay}" AutomationProperties.Name="{DynamicResource LocHistoryRange}">
+                    <ComboBoxItem Tag="today" Content="{DynamicResource LocToday}" />
+                    <ComboBoxItem Tag="7d" Content="{DynamicResource LocSevenDaysLong}" />
+                    <ComboBoxItem Tag="30d" Content="{DynamicResource LocThirtyDaysLong}" />
+                    <ComboBoxItem Tag="month" Content="{DynamicResource LocHistoryMonthMode}" />
+                    <ComboBoxItem Tag="custom" Content="{DynamicResource LocHistoryCustomMode}" />
+                </ComboBox>
+                <TextBlock Text="{Binding HistoryRangeSummary}" Style="{StaticResource MetricCaption}" Margin="15,0,0,0" />
+            </WrapPanel>
+            <StackPanel MinWidth="296" MaxWidth="510" HorizontalAlignment="Left" Margin="14,0,14,0">
                     <Grid Visibility="{Binding IsHistoryMonthMode, Converter={StaticResource BoolToVisibility}}">
                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="36" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="36" /></Grid.ColumnDefinitions>
@@ -51,129 +50,127 @@
                     <Border Background="{DynamicResource WarningPanelBrush}" BorderBrush="{DynamicResource WarningBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,10,0,0" Visibility="{Binding HasHistoryValidationError, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Text="{Binding HistoryValidationMessage}" Foreground="{DynamicResource ErrorBrush}" FontSize="11" TextWrapping="Wrap" />
                     </Border>
-                </StackPanel>
-            </Border>
-
-            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,14">
-                <StackPanel>
-                    <TextBlock Text="{DynamicResource LocHistoryOfficialSummary}" Foreground="{DynamicResource MutedBrush}" FontSize="11" />
-                    <TextBlock Text="{Binding HistoryRangeSummary}" FontWeight="SemiBold" Margin="0,3,0,0" />
-                    <TextBlock Text="{Binding HistoryOfficialTokens}" FontSize="31" FontWeight="SemiBold" Margin="0,7,0,0" />
-                    <UniformGrid Columns="2" Margin="0,10,0,0">
-                        <StackPanel Margin="0,0,8,8">
-                            <TextBlock Text="{DynamicResource LocHistoryReturnedDays}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding HistoryOfficialReturnedDays}" FontSize="18" FontWeight="SemiBold" Margin="0,2,0,0" />
-                        </StackPanel>
-                        <StackPanel Margin="8,0,0,8">
-                            <TextBlock Text="{DynamicResource LocHistoryDailyAverage}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding HistoryOfficialAverageTokens}" FontSize="18" FontWeight="SemiBold" Margin="0,2,0,0" />
-                        </StackPanel>
-                        <StackPanel Margin="0,0,8,0">
-                            <TextBlock Text="{DynamicResource LocHistoryPeakDay}" Foreground="{DynamicResource MutedBrush}" FontSize="11" />
-                            <TextBlock Text="{Binding HistoryOfficialPeakDate}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,0" />
-                        </StackPanel>
-                        <StackPanel Margin="8,0,0,0">
-                            <TextBlock Text="{DynamicResource LocHistoryPeakTokens}" Foreground="{DynamicResource MutedBrush}" FontSize="11" />
-                            <TextBlock Text="{Binding HistoryOfficialPeakTokens}" FontSize="18" FontWeight="SemiBold" Margin="0,2,0,0" />
-                        </StackPanel>
-                    </UniformGrid>
-                    <TextBlock Text="{Binding HistoryOfficialStatus}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0" />
-                </StackPanel>
-            </Border>
-
-            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,14">
-                <StackPanel>
-                    <TextBlock Text="{DynamicResource LocHistoryLocalSample}" Style="{StaticResource SectionHeader}" />
-                    <TextBlock Text="{DynamicResource LocHistoryLocalDescription}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,-4,0,10" />
-                    <UniformGrid x:Name="HistoryLocalSummaryGrid" Columns="2">
-                        <StackPanel MinHeight="66" Margin="0,0,8,8">
-                            <TextBlock Text="{DynamicResource LocHistoryLocalTokens}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding HistoryLocalTokens}" FontSize="20" FontWeight="SemiBold" Margin="0,2,0,0" TextWrapping="Wrap" />
-                        </StackPanel>
-                        <StackPanel MinHeight="66" Margin="8,0,0,8">
-                            <TextBlock Text="{DynamicResource LocCurrentEstimatedCost}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding HistoryLocalCost}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource IndigoBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
-                        </StackPanel>
-                        <StackPanel MinHeight="66" Margin="0,0,8,0">
-                            <TextBlock Text="{DynamicResource LocHistoryLocalCacheHit}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding HistoryLocalCacheHit}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource GreenBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
-                        </StackPanel>
-                        <StackPanel MinHeight="66" Margin="8,0,0,0">
-                            <TextBlock Text="{DynamicResource LocCostWithoutCaching}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding HistoryLocalCostWithoutCaching}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource IndigoBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </UniformGrid>
-                    <TextBlock x:Name="HistoryLocalSavingsRelationship" Foreground="{DynamicResource GreenBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0">
-                        <Run Text="{DynamicResource LocCacheSavings}" /><Run Text="{Binding HistoryLocalCacheSavings, Mode=OneWay}" />
-                    </TextBlock>
-                    <TextBlock Text="{DynamicResource LocCostWithoutCachingHelp}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
-                    <ProgressBar Height="3" IsIndeterminate="True" Margin="0,10,0,0" Visibility="{Binding IsHistoryRangeLoading, Converter={StaticResource BoolToVisibility}}" />
-                    <TextBlock Text="{Binding HistoryLocalPricingStatus}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0" />
-                </StackPanel>
-            </Border>
-
-            <Border x:Name="HistoryDailyCard" Style="{StaticResource GlassCard}" Margin="0,0,0,14">
-                <StackPanel>
-                    <Grid x:Name="HistoryDailyHeader" Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <TextBlock x:Name="HistoryDailyTitle" Text="{DynamicResource LocHistoryDailyRange}" Style="{StaticResource SectionHeader}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0" />
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+            </StackPanel>
+            <controls:ResponsiveColumns FirstShare="0.646" Gap="12" Breakpoint="710" Margin="0,4,0,0">
+                <Border x:Name="HistoryDailyCard" Style="{StaticResource GlassCard}" Padding="17,13">
+                    <Grid>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                        <TextBlock x:Name="HistoryDailyTitle" Text="{DynamicResource LocHistoryDailyRange}" Style="{StaticResource SectionHeader}" FontSize="19" Margin="0,0,0,9" />
+                        <Grid x:Name="HistoryDailyHeader" Grid.Row="1">
+                            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <WrapPanel>
+                                    <TextBlock Text="{Binding HistoryOfficialTokens}" Style="{StaticResource MetricValue}" Foreground="{DynamicResource IndigoBrush}" FontSize="33" />
+                                    <TextBlock Text="Token" FontSize="18" Foreground="{DynamicResource IndigoBrush}" FontWeight="SemiBold" VerticalAlignment="Bottom" Margin="5,0,0,5" />
+                                </WrapPanel>
+                                <TextBlock Text="{Binding HistoryReturnedLabel}" Style="{StaticResource DataLabel}" ui:MetricHint.Text="{Binding HistoryOfficialStatus}" HorizontalAlignment="Left" Margin="0,1,0,6" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,3,0,0">
                             <RadioButton x:Name="HistoryListButton" GroupName="HistoryDailyView" Style="{StaticResource HistoryViewToggle}"
                                          IsChecked="{Binding IsHistoryListVisible, Mode=TwoWay}" Command="{Binding ShowHistoryListCommand}"
                                          ToolTip="{DynamicResource LocHistoryList}" AutomationProperties.Name="{DynamicResource LocHistoryList}">
-                                <Path Width="18" Height="16" Data="M 0,2 L 2,2 M 6,2 L 18,2 M 0,8 L 2,8 M 6,8 L 18,8 M 0,14 L 2,14 M 6,14 L 18,14"
-                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5" />
+                                <StackPanel Orientation="Horizontal"><Path Width="12" Height="11" Stretch="Uniform" Data="M 0,2 L 2,2 M 6,2 L 18,2 M 0,8 L 2,8 M 6,8 L 18,8 M 0,14 L 2,14 M 6,14 L 18,14"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5" /><TextBlock Text="{DynamicResource LocHistoryList}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" FontSize="11" Margin="3,0,0,0" /></StackPanel>
                             </RadioButton>
                             <RadioButton x:Name="HistoryTrendButton" GroupName="HistoryDailyView" Style="{StaticResource HistoryViewToggle}" Margin="4,0,0,0"
                                          IsChecked="{Binding IsHistoryTrendVisible, Mode=TwoWay}" Command="{Binding ShowHistoryTrendCommand}"
                                          ToolTip="{DynamicResource LocHistoryTrend}" AutomationProperties.Name="{DynamicResource LocHistoryTrend}">
-                                <Path Width="18" Height="16" Data="M 1,1 L 1,15 L 18,15 M 3,11 L 7,6 L 11,9 L 17,2"
-                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5" StrokeLineJoin="Round" />
+                                <StackPanel Orientation="Horizontal"><Path Width="12" Height="11" Stretch="Uniform" Data="M 1,1 L 1,15 L 18,15 M 3,11 L 7,6 L 11,9 L 17,2"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5" StrokeLineJoin="Round" /><TextBlock Text="{DynamicResource LocTrendShort}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" FontSize="11" Margin="3,0,0,0" /></StackPanel>
                             </RadioButton>
-                        </StackPanel>
-                    </Grid>
-                    <TextBlock Text="{DynamicResource LocDailyTokensDescription}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,-4,0,10" />
-                    <Grid Visibility="{Binding HasHistoryOfficialDays, Converter={StaticResource BoolToVisibility}}">
-                    <ItemsControl x:Name="HistoryDailyList" ItemsSource="{Binding DailyUsage}" Visibility="{Binding IsHistoryListVisible, Converter={StaticResource BoolToVisibility}}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Grid MinHeight="37">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="158" /><ColumnDefinition Width="*" /><ColumnDefinition Width="68" /></Grid.ColumnDefinitions>
-                                    <TextBlock Text="{Binding Date}" VerticalAlignment="Center" FontSize="11" TextWrapping="Wrap" />
-                                    <ProgressBar Grid.Column="1" Style="{StaticResource FlatProgressBar}" Value="{Binding RelativeWidth, Mode=OneWay}" Maximum="100" Margin="6,0,12,0" VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="2" Text="{Binding Tokens}" HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" />
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <StackPanel Visibility="{Binding IsHistoryTrendVisible, Converter={StaticResource BoolToVisibility}}">
-                        <controls:HistoryTrendChart x:Name="HistoryDailyTrend" Height="238" Data="{Binding HistoryTrend}" IsEnglish="{Binding IsEnglish}"
+                            </StackPanel>
+                        </Grid>
+                        <Grid Grid.Row="2" MinHeight="100" VerticalAlignment="Stretch" Margin="0,6">
+                            <Grid Visibility="{Binding HasHistoryOfficialDays, Converter={StaticResource BoolToVisibility}}">
+                                <ScrollViewer MaxHeight="268" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding IsHistoryListVisible, Converter={StaticResource BoolToVisibility}}">
+                                    <ItemsControl x:Name="HistoryDailyList" ItemsSource="{Binding AnalysisDailyRows}" Visibility="{Binding IsHistoryListVisible, Converter={StaticResource BoolToVisibility}}">
+                                        <ItemsControl.ItemTemplate><DataTemplate>
+                                            <Grid MinHeight="32">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="1.15*" /><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                <Button Style="{StaticResource DataLink}" HorizontalAlignment="Left" Content="{Binding Date}" Command="{Binding OpenRequests}" />
+                                                <ProgressBar Grid.Column="1" Style="{StaticResource FlatProgressBar}" Visibility="{Binding IsMissing, Converter={StaticResource InverseBoolToVisibility}}" Value="{Binding RelativeWidth, Mode=OneWay}" Maximum="100" Margin="6,0,12,0" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="2" Text="{Binding Tokens}" HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" />
+                                            </Grid>
+                                        </DataTemplate></ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                                <Grid Visibility="{Binding IsHistoryTrendVisible, Converter={StaticResource BoolToVisibility}}">
+                        <controls:HistoryTrendChart x:Name="HistoryDailyTrend" Height="249" Data="{Binding HistoryTrend}" IsEnglish="{Binding IsEnglish}"
                                                    FontFamily="{StaticResource UiFont}" FontSize="11" Foreground="{DynamicResource MutedBrush}" Background="Transparent"
                                                    LineBrush="{DynamicResource BlueBrush}" GridBrush="{DynamicResource CardBorderBrush}" PointFocusBrush="{DynamicResource AccentFocusBrush}"
                                                    TipSurface="{DynamicResource FlyoutSurfaceBrush}" TipForeground="{DynamicResource InkBrush}" TipBorder="{DynamicResource FlyoutBorderBrush}"
                                                    FocusVisualStyle="{StaticResource KeyboardFocusVisual}" AutomationProperties.Name="{DynamicResource LocHistoryTrend}"
-                                                   AutomationProperties.HelpText="{DynamicResource LocHistoryTrendHelp}" />
-                        <TextBlock Text="{DynamicResource LocHistoryTrendHelp}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
-                    </StackPanel>
+                                                   AutomationProperties.HelpText="{DynamicResource LocHistoryTrendHelp}" />                                </Grid>
+                            </Grid>
+                            <TextBlock Text="{DynamicResource LocHistoryNoOfficialDays}" Foreground="{DynamicResource MutedBrush}" FontSize="13" TextWrapping="Wrap"
+                                       VerticalAlignment="Center" Visibility="{Binding HasHistoryOfficialDays, Converter={StaticResource InverseBoolToVisibility}}" />
+                        </Grid>
+                        <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource LineBrush}" Padding="0,11,0,0">
+                            <UniformGrid Columns="2">
+                                <StackPanel><TextBlock Text="{DynamicResource LocHistoryDailyAverage}" Style="{StaticResource DataLabel}" ui:MetricHint.Text="{DynamicResource LocAverageHelp}" HorizontalAlignment="Left" />
+                                    <TextBlock Text="{Binding HistoryOfficialAverageTokens}" Style="{StaticResource MetricValue}" FontSize="22" Foreground="{DynamicResource IndigoBrush}" /></StackPanel>
+                                <StackPanel><TextBlock Text="{DynamicResource LocHistoryPeakDay}" Style="{StaticResource DataLabel}" ui:MetricHint.Text="{Binding HistoryOfficialPeakTokens}" HorizontalAlignment="Left" />
+                                    <TextBlock Text="{Binding HistoryOfficialPeakDate}" FontSize="17" TextWrapping="Wrap" /></StackPanel>
+                            </UniformGrid>
+                        </Border>
                     </Grid>
-                    <TextBlock Text="{DynamicResource LocHistoryNoOfficialDays}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,8" Visibility="{Binding HasHistoryOfficialDays, Converter={StaticResource InverseBoolToVisibility}}" />
-                    <Border Background="{DynamicResource InsetBrush}" CornerRadius="10" Padding="13" Margin="0,6,0,0">
-                        <TextBlock Text="{DynamicResource LocHistoryPortable}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
-                    </Border>
-                </StackPanel>
-            </Border>
-
-            <Button Style="{StaticResource CardButton}" Command="{Binding OpenDataFolderCommand}" Margin="0,0,0,14">
-                <Grid Margin="16,13">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="40" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                    <TextBlock Text="&#xF42F;" FontFamily="{StaticResource FluentIconFont}" FontSize="19" Foreground="{DynamicResource IndigoBrush}" VerticalAlignment="Center" />
-                    <StackPanel Grid.Column="1">
-                        <TextBlock Text="{DynamicResource LocOpenLocalDataFolder}" FontWeight="SemiBold" />
-                        <TextBlock Text="{DynamicResource LocDataFolderDescription}" Foreground="{DynamicResource MutedBrush}" FontSize="11" />
+                </Border>
+                <Border x:Name="AnalysisLocalCard" Style="{StaticResource GlassCard}" Padding="14,13">
+                    <StackPanel>
+                        <TextBlock Text="{DynamicResource LocHistoryLocalSample}" FontSize="19" Style="{StaticResource SectionHeader}" />
+                        <Border Background="{DynamicResource InnerCardBrush}" BorderBrush="{DynamicResource InnerCardBorderBrush}" BorderThickness="1" CornerRadius="7" Padding="12,9" Margin="-4,0,-4,9">
+                            <WrapPanel>
+                                <StackPanel Margin="0,0,12,0"><TextBlock Text="{Binding AnalysisSpeedLabel}" Style="{StaticResource DataLabel}" TextDecorations="{StaticResource MetricUnderline}" ui:MetricHint.Text="{Binding AnalysisSpeedHelp}" HorizontalAlignment="Left" />
+                                    <TextBlock Text="{Binding AnalysisTurnSpeedText}" Style="{StaticResource MetricValue}" FontSize="25" Foreground="{DynamicResource IndigoBrush}" /></StackPanel>
+                                <TextBlock Text="{Binding AnalysisMeasuredCountText}" Style="{StaticResource DataLabel}" ui:MetricHint.Text="{DynamicResource LocMeasuredHelp}" VerticalAlignment="Center" FontSize="12" />
+                            </WrapPanel>
+                        </Border>
+                        <TextBlock Text="{Binding AnalysisTodaySampleNote}" Style="{StaticResource DataLabel}" FontSize="12" ui:MetricHint.Text="{Binding AnalysisTodaySampleHelp}" TextWrapping="Wrap"
+                                   Margin="0,0,0,5" Visibility="{Binding HasAnalysisTodaySample, Converter={StaticResource BoolToVisibility}}" />
+                        <Grid Margin="0,0,0,6">
+                            <Grid.RowDefinitions><RowDefinition /><RowDefinition /></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                            <TextBlock Text="{DynamicResource LocUsage}" Style="{StaticResource MetricCaption}" Margin="0,2,14,0" />
+                            <TextBlock Grid.Column="1" Text="{Binding AnalysisLocalTokenText}" Style="{StaticResource MetricCaption}" FontWeight="SemiBold" />
+                            <TextBlock Grid.Row="1" Text="{DynamicResource LocShareCache}" Style="{StaticResource DataLabel}" ui:MetricHint.Text="{Binding AnalysisCacheHelp}" Margin="0,2,14,0" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding HistoryLocalCacheHit}" Style="{StaticResource MetricCaption}" FontWeight="SemiBold" />
+                        </Grid>
+                        <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1" Padding="0,3">
+                            <ScrollViewer MaxHeight="180" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl ItemsSource="{Binding AnalysisModels}">
+                                    <ItemsControl.ItemTemplate><DataTemplate>
+                                        <Grid MinHeight="25">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="1.65*" /><ColumnDefinition /><ColumnDefinition Width="0.8*" /></Grid.ColumnDefinitions>
+                                            <Button Style="{StaticResource DataLink}" HorizontalAlignment="Left" MinHeight="25" Command="{Binding OpenRequests}" ToolTip="{Binding Model}" AutomationProperties.Name="{Binding Model}">
+                                                <TextBlock Text="{Binding Model}" TextTrimming="CharacterEllipsis" FontSize="13" />
+                                            </Button>
+                                            <TextBlock Grid.Column="1" Text="{Binding Tokens}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="2" Text="{Binding Share}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="5,0,0,0" />
+                                        </Grid>
+                                    </DataTemplate></ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Border>
+                        <Grid x:Name="AnalysisCostGrid" Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="1.3*" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="{DynamicResource LocApiEstimate}" Style="{StaticResource DataLabel}" ui:MetricHint.Text="{Binding HistoryLocalPricingStatus}" Margin="0,2,8,2" HorizontalAlignment="Left" />
+                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding HistoryLocalCost}" Style="{StaticResource MetricCaption}" Margin="0,2" HorizontalAlignment="Right" TextAlignment="Right" />
+                            <TextBlock Grid.Row="1" Text="{DynamicResource LocNoCacheEstimate}" Style="{StaticResource DataLabel}" ui:MetricHint.Text="{DynamicResource LocCostWithoutCachingHelp}" Margin="0,2,8,2" HorizontalAlignment="Left" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding HistoryLocalCostWithoutCaching}" Style="{StaticResource MetricCaption}" Margin="0,2" HorizontalAlignment="Right" TextAlignment="Right" />
+                            <TextBlock Grid.Row="2" Text="{DynamicResource LocCacheSaved}" Style="{StaticResource DataLabel}" ui:MetricHint.Text="{DynamicResource LocCostWithoutCachingHelp}" Margin="0,2,8,2" HorizontalAlignment="Left" />
+                            <TextBlock x:Name="HistoryLocalSavingsRelationship" Grid.Row="2" Grid.Column="1" Text="{Binding HistoryLocalCacheSavings}" Style="{StaticResource MetricCaption}" Margin="0,2" HorizontalAlignment="Right" TextAlignment="Right" />
+                        </Grid>
+                        <TextBlock Text="{Binding HistoryLocalPricingStatus}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,5,0,0"
+                                   Visibility="{Binding HasAnalysisLocalTotals, Converter={StaticResource InverseBoolToVisibility}}" />
+                        <TextBlock Text="{Binding AnalysisPricingCoverage}" Style="{StaticResource DataLabel}" TextDecorations="{StaticResource MetricUnderline}" FontSize="13" ui:MetricHint.Text="{Binding HistoryLocalPricingStatus}" Margin="0,6,0,0" HorizontalAlignment="Left" />
+                        <ProgressBar Height="3" IsIndeterminate="True" Margin="0,7,0,0" Visibility="{Binding IsHistoryRangeLoading, Converter={StaticResource BoolToVisibility}}" />
+                        <WrapPanel HorizontalAlignment="Right" Margin="0,10,0,0">
+                            <Button Style="{StaticResource TextLink}" Content="{DynamicResource LocModelDetailLink}" Command="{Binding ShowModelsCommand}" Margin="0,0,6,0" />
+                            <Button Style="{StaticResource TextLink}" Content="{DynamicResource LocRequestsLink}" Command="{Binding OpenAnalysisRequestsCommand}" />
+                        </WrapPanel>
                     </StackPanel>
-                    <TextBlock Grid.Column="2" Text="&#xF182;" FontFamily="{StaticResource FluentIconFont}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
-                </Grid>
-            </Button>
+                </Border>
+            </controls:ResponsiveColumns>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

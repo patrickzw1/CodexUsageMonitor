@@ -14,7 +14,7 @@ namespace CodexUsageMonitor.ViewModels;
 using MediaBrush = System.Windows.Media.Brush;
 using MediaBrushes = System.Windows.Media.Brushes;
 
-public sealed class MainViewModel : ObservableObject
+public sealed partial class MainViewModel : ObservableObject
 {
     private static readonly TimeSpan RefreshCooldown = TimeSpan.FromMinutes(2);
     private static readonly CultureInfo EnglishCulture = CultureInfo.GetCultureInfo("en-US");
@@ -83,15 +83,6 @@ public sealed class MainViewModel : ObservableObject
     private string _paceText = "等待额度数据";
     private string _paceDetailText = "基准：7 天均分，每天约 14.3%";
     private string _paceWindowText = "每格代表额度窗口中的 24 小时";
-    private bool _sparkVisible;
-    private bool _sparkFiveHourVisible;
-    private bool _sparkWeeklyVisible;
-    private string _sparkFiveRemaining = "—";
-    private double _sparkFiveRemainingPercent;
-    private string _sparkFiveReset = "—";
-    private string _sparkWeeklyRemaining = "—";
-    private double _sparkWeeklyRemainingPercent;
-    private string _sparkWeeklyReset = "—";
     private int? _resetCreditCount;
     private string _resetSummary = "详情未返回";
     private string _resetNearestExpiry = "暂无到期信息";
@@ -99,7 +90,7 @@ public sealed class MainViewModel : ObservableObject
     private string _officialMonthTokens = "—";
     private string _officialMonthStatus = "等待官方用量";
     private bool _notificationsEnabled = true;
-    private bool _isDarkMode;
+    private bool _isDarkMode = true;
     private bool _isEnglish;
     private bool _autoUpdateCheckEnabled = true;
     private bool _isUpdateAvailable;
@@ -112,6 +103,9 @@ public sealed class MainViewModel : ObservableObject
     private bool _confirmedStartupEnabled;
     private string _startupStatus = "默认关闭，登录 Windows 时不会自动运行";
     private string _resetDetailsStatus = "尚未同步";
+    private IReadOnlyList<ResetHistoryItem> _resetHistoryItems = [];
+    private string? _selectedResetHistoryMonth;
+    private bool _isResetHistoryExpanded;
     private bool _hasResetCreditRows;
     private string _resetCreditEmptyText = "尚未同步重置卡明细";
     private string _officialRangeTokens = "—";
@@ -128,6 +122,17 @@ public sealed class MainViewModel : ObservableObject
     private string _resetNotificationStatus = "等待获取有效期";
     private string _modelPricingStatus = "等待价格同步";
     private string _historyMode = "month";
+    public string HistoryRangeKey
+    {
+        get => _historyMode;
+        set
+        {
+            if (value is not ("today" or "7d" or "30d" or "month" or "custom") || value == _historyMode) return;
+            SetHistoryMode(value);
+            if (IsQuickHistoryRange && _historyRangeInitialized) ApplyHistorySelection();
+        }
+    }
+    private bool IsQuickHistoryRange => _historyMode is "today" or "7d" or "30d";
     private bool _historyRangeInitialized;
     private int _selectedHistoryYear;
     private int _selectedHistoryMonth;
@@ -183,9 +188,19 @@ public sealed class MainViewModel : ObservableObject
         _snoozeUpdateCommand = new AsyncRelayCommand(SnoozeUpdateAsync);
         RefreshCommand = _refreshCommand;
         ShowOverviewCommand = new RelayCommand(() => CurrentPage = "overview");
-        ShowModelsCommand = new RelayCommand(() => CurrentPage = "models");
+        ShowRequestsCommand = new RelayCommand(() => CurrentPage = "requests");
+        ShowAnalysisCommand = new RelayCommand(ShowAnalysis);
+        ShowModelsCommand = new RelayCommand(() =>
+        {
+            if (IsHistoryVisible && IsQuickHistoryRange) SelectModelRange(_historyMode);
+            CurrentPage = "models";
+        });
         ShowResetDetailsCommand = new RelayCommand(() => CurrentPage = "reset");
-        ShowHistoryCommand = new RelayCommand(() => CurrentPage = "history");
+        ShowHistoryCommand = new RelayCommand(() =>
+        {
+            _hasOpenedAnalysis = true;
+            CurrentPage = "history";
+        });
         SelectTodayCommand = new RelayCommand(() => SelectModelRange("today"));
         SelectSevenDayCommand = new RelayCommand(() => SelectModelRange("7d"));
         SelectThirtyDayCommand = new RelayCommand(() => SelectModelRange("30d"));
@@ -218,6 +233,8 @@ public sealed class MainViewModel : ObservableObject
 
     public ICommand RefreshCommand { get; }
     public ICommand ShowOverviewCommand { get; }
+    public ICommand ShowRequestsCommand { get; }
+    public ICommand ShowAnalysisCommand { get; }
     public ICommand ShowModelsCommand { get; }
     public ICommand ShowResetDetailsCommand { get; }
     public ICommand ShowHistoryCommand { get; }
@@ -245,10 +262,25 @@ public sealed class MainViewModel : ObservableObject
     public ICommand UpdateActionCommand { get; }
     public ICommand QuitCommand { get; }
 
+    public TokenComposition? ModelTokenComposition { get; private set; }
     public ObservableCollection<ModelUsageRowViewModel> Models { get; } = [];
     public ObservableCollection<ResetCreditRowViewModel> ResetCredits { get; } = [];
     public ObservableCollection<ResetHistoryRowViewModel> ResetHistory { get; } = [];
+    public ObservableCollection<string> ResetHistoryMonths { get; } = [];
+    public bool IsResetHistoryExpanded { get => _isResetHistoryExpanded; set => SetProperty(ref _isResetHistoryExpanded, value); }
+    public string? SelectedResetHistoryMonth
+    {
+        get => _selectedResetHistoryMonth;
+        set { if (SetProperty(ref _selectedResetHistoryMonth, value)) ApplyResetHistory(); }
+    }
+    public string ResetHistoryGranted { get; private set; } = "0";
+    public string ResetHistoryUsed { get; private set; } = "0";
+    public string ResetHistoryExpired { get; private set; } = "0";
+    public string ResetHistoryCoverage => IsEnglish
+        ? $"Latest {_resetHistoryItems.Count} observations · monthly counts include inferred events"
+        : $"最近 {_resetHistoryItems.Count} 条观察记录 · 月度次数包含推测记录";
     public ObservableCollection<DailyUsageRowViewModel> DailyUsage { get; } = [];
+    public ObservableCollection<DailyUsageRowViewModel> AnalysisDailyRows { get; } = [];
     public HistoryTrendData? HistoryTrend { get => _historyTrend; private set => SetProperty(ref _historyTrend, value); }
     public bool IsHistoryTrendVisible { get => _isHistoryTrendVisible; set => SetHistoryTrendVisible(value); }
     public bool IsHistoryListVisible { get => !_isHistoryTrendVisible; set => SetHistoryTrendVisible(!value); }
@@ -297,7 +329,10 @@ public sealed class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(IsModelsVisible));
                 OnPropertyChanged(nameof(IsResetDetailsVisible));
                 OnPropertyChanged(nameof(IsHistoryVisible));
-                OnPropertyChanged(nameof(IsMainShellVisible));
+                OnPropertyChanged(nameof(IsOverviewSectionActive));
+                OnPropertyChanged(nameof(IsAnalysisSectionActive));
+                OnPropertyChanged(nameof(IsRequestsVisible));
+                if (IsRequestsVisible) EnsureRequestsLoaded();
             }
         }
     }
@@ -306,7 +341,22 @@ public sealed class MainViewModel : ObservableObject
     public bool IsModelsVisible => CurrentPage == "models";
     public bool IsResetDetailsVisible => CurrentPage == "reset";
     public bool IsHistoryVisible => CurrentPage == "history";
-    public bool IsMainShellVisible => !IsResetDetailsVisible;
+    public bool IsRequestsVisible => CurrentPage == "requests";
+    public bool IsOverviewSectionActive => IsOverviewVisible || IsResetDetailsVisible;
+    public bool IsAnalysisSectionActive => IsHistoryVisible || IsModelsVisible;
+    private bool _hasOpenedAnalysis;
+
+    private void ShowAnalysis()
+    {
+        // The new landing view opens the seven-day trend. Later visits retain the user's selection.
+        if (!_hasOpenedAnalysis && !IsHistoryVisible && !IsModelsVisible)
+        {
+            SetHistoryTrendVisible(true);
+            HistoryRangeKey = "7d";
+        }
+        _hasOpenedAnalysis = true;
+        CurrentPage = "history";
+    }
     public bool IsTodaySelected => _selectedModelRange == "today";
     public bool IsSevenDaySelected => _selectedModelRange == "7d";
     public bool IsThirtyDaySelected => _selectedModelRange == "30d";
@@ -325,27 +375,41 @@ public sealed class MainViewModel : ObservableObject
     public double PaceUsedPercent { get => _paceUsedPercent; private set => SetProperty(ref _paceUsedPercent, value); }
     public double PaceElapsedPercent { get => _paceElapsedPercent; private set => SetProperty(ref _paceElapsedPercent, value); }
     public bool PaceWillExhaust { get => _paceWillExhaust; private set => SetProperty(ref _paceWillExhaust, value); }
+    public string WeekElapsedText
+    {
+        get
+        {
+            if (_lastSnapshot?.Quota?.General?.Weekly is not { ResetsAt: { } end, WindowDurationMinutes: > 0 and <= 44640 } window) return "—";
+            // Time elapsed and quota consumed have different denominators. A missing usage percentage does not erase the clock.
+            var duration = window.WindowDurationMinutes.Value;
+            var fraction = 1 - (end - _lastSnapshot.RefreshedAt).TotalMinutes / duration;
+            return $"{Math.Clamp(fraction, 0, 1) * 100:0}%";
+        }
+    }
+    public string ProjectedUseHelp => IsEnglish
+        ? $"Projection from quota used and time elapsed. {PaceText}"
+        : $"按已用额度和本周已过时间推算。{PaceText}";
+    public string ProjectedUseText => _lastSnapshot?.WeeklyPace.ProjectedUsedPercent is { } value ? $"{value:0}%" : "—";
+    public string WeeklyUsedText => _lastSnapshot?.Quota?.General?.Weekly?.UsedPercent is { } used
+        ? IsEnglish ? $"Weekly quota used: {used}%" : $"本周额度已用 {used}%" : "—";
+    public string WeekElapsedHelp => IsEnglish
+        ? "Time since the start of this quota period, divided by the full period."
+        : "从本次周额度周期开始到最近刷新时，已经过的时间占整个周期的比例。";
     public string PaceText { get => _paceText; private set => SetProperty(ref _paceText, value); }
     public string PaceDetailText { get => _paceDetailText; private set => SetProperty(ref _paceDetailText, value); }
     public string PaceWindowText { get => _paceWindowText; private set => SetProperty(ref _paceWindowText, value); }
-    public bool SparkVisible { get => _sparkVisible; private set => SetProperty(ref _sparkVisible, value); }
-    public bool SparkFiveHourVisible { get => _sparkFiveHourVisible; private set => SetProperty(ref _sparkFiveHourVisible, value); }
-    public bool SparkWeeklyVisible { get => _sparkWeeklyVisible; private set => SetProperty(ref _sparkWeeklyVisible, value); }
-    public string SparkFiveRemaining { get => _sparkFiveRemaining; private set => SetProperty(ref _sparkFiveRemaining, value); }
-    public double SparkFiveRemainingPercent { get => _sparkFiveRemainingPercent; private set => SetProperty(ref _sparkFiveRemainingPercent, value); }
-    public string SparkFiveReset { get => _sparkFiveReset; private set => SetProperty(ref _sparkFiveReset, value); }
-    public string SparkWeeklyRemaining { get => _sparkWeeklyRemaining; private set => SetProperty(ref _sparkWeeklyRemaining, value); }
-    public double SparkWeeklyRemainingPercent { get => _sparkWeeklyRemainingPercent; private set => SetProperty(ref _sparkWeeklyRemainingPercent, value); }
-    public string SparkWeeklyReset { get => _sparkWeeklyReset; private set => SetProperty(ref _sparkWeeklyReset, value); }
     public int? ResetCreditCount { get => _resetCreditCount; private set { SetProperty(ref _resetCreditCount, value); OnPropertyChanged(nameof(ResetCreditCountText)); OnPropertyChanged(nameof(ResetCreditCountValueText)); } }
     public string ResetCreditCountText => ResetCreditCount.HasValue
         ? IsEnglish ? $"{ResetCreditCount} available" : $"{ResetCreditCount} 次可用"
         : IsEnglish ? "Count unavailable" : "次数不可用";
     public string ResetCreditCountValueText => ResetCreditCount?.ToString(CultureInfo.InvariantCulture) ?? "—";
     public string ResetSummary { get => _resetSummary; private set => SetProperty(ref _resetSummary, value); }
+    public string ResetExpiryDateText { get; private set; } = "—";
     public string ResetNearestExpiry { get => _resetNearestExpiry; private set => SetProperty(ref _resetNearestExpiry, value); }
     public double ResetTimelinePercent { get => _resetTimelinePercent; private set => SetProperty(ref _resetTimelinePercent, value); }
     public string OfficialMonthTokens { get => _officialMonthTokens; private set => SetProperty(ref _officialMonthTokens, value); }
+    public string OfficialTodayText { get; private set; } = "—";
+    public string OfficialReturnedText { get; private set; } = "—";
     public string OfficialMonthStatus { get => _officialMonthStatus; private set => SetProperty(ref _officialMonthStatus, value); }
     public string ResetDetailsStatus { get => _resetDetailsStatus; private set => SetProperty(ref _resetDetailsStatus, value); }
     public bool HasResetCreditRows { get => _hasResetCreditRows; private set => SetProperty(ref _hasResetCreditRows, value); }
@@ -636,6 +700,7 @@ public sealed class MainViewModel : ObservableObject
     {
         Task? refresh;
         Task? historyRangeQuery;
+        Task? requestOperations;
         Task startupSettingsWriteTask;
         Task notificationSettingsWriteTask;
         Task themeSettingsWriteTask;
@@ -649,6 +714,8 @@ public sealed class MainViewModel : ObservableObject
             _initializationCancellation?.Cancel();
             _updateCancellation.Cancel();
             _historyRangeCancellation?.Cancel();
+            CancelRequestOperations();
+            requestOperations = RequestOperationsTask;
             historyRangeQuery = _activeHistoryRangeQuery;
             initializationTask = _initializationTask;
             lock (_refreshSync)
@@ -687,6 +754,7 @@ public sealed class MainViewModel : ObservableObject
         {
             tasks.Add(refresh);
         }
+        if (requestOperations is not null) tasks.Add(requestOperations);
         if (historyRangeQuery is not null)
         {
             tasks.Add(historyRangeQuery);
@@ -710,6 +778,7 @@ public sealed class MainViewModel : ObservableObject
         }
 
         _historyRangeCancellation?.Cancel();
+        CancelRequestOperations();
         _updateCancellation.Cancel();
     }
 
@@ -987,7 +1056,10 @@ public sealed class MainViewModel : ObservableObject
     private void Apply(DashboardSnapshot snapshot)
     {
         _lastSnapshot = snapshot;
-        PlanDisplay = PlanCapabilities.DisplayName(snapshot.Account?.PlanType);
+        OnRequestSnapshotApplied(snapshot);
+        var planType = snapshot.Account?.PlanType ?? snapshot.Quota?.General?.PlanType;
+        PlanDisplay = PlanCapabilities.DisplayName(planType);
+        if (IsEnglish && PlanDisplay == "未知套餐") PlanDisplay = "Unknown";
         SyncText = IsEnglish ? $"Updated {snapshot.RefreshedAt:HH:mm}" : $"更新于 {snapshot.RefreshedAt:HH:mm}";
         Warning = FormatWarning(snapshot.Warning);
         SyncStatusBrush = string.IsNullOrWhiteSpace(snapshot.Warning) ? MediaBrushes.SeaGreen : MediaBrushes.DarkGoldenrod;
@@ -1001,7 +1073,7 @@ public sealed class MainViewModel : ObservableObject
             ? $"{FormatDateTime(weeklyReset)}{(IsEnglish ? " reset" : " 重置")}{StaleSuffix(snapshot.Freshness.IsGeneralQuotaStale, snapshot.Freshness.GeneralQuotaUpdatedAt)}"
             : IsEnglish ? "Weekly reset time unavailable" : "每周重置时间未返回";
         var generalFiveHour = snapshot.Quota?.General?.FiveHour;
-        GeneralFiveHourVisible = IsUsableWindow(generalFiveHour, 300);
+        GeneralFiveHourVisible = PlanDisplay == "Plus" && IsUsableWindow(generalFiveHour, 300);
         GeneralFiveRemaining = generalFiveHour?.RemainingPercent is { } generalFive
             ? IsEnglish ? $"{generalFive}% left" : $"剩余 {generalFive}%"
             : IsEnglish ? "Unavailable" : "不可用";
@@ -1031,21 +1103,11 @@ public sealed class MainViewModel : ObservableObject
                 : $"灰色已用 · 虚线进度 {windowElapsed:0.0}% · {reset.AddMinutes(-weekly.WindowDurationMinutes.Value).ToLocalTime():M/d HH:mm} 起算"
             : IsEnglish ? "Each segment represents 24 hours of the quota window" : "每格代表额度窗口中的 24 小时";
 
-        var spark = snapshot.Quota?.Spark;
-        SparkFiveHourVisible = IsUsableWindow(spark?.FiveHour, 300);
-        SparkWeeklyVisible = IsUsableWindow(spark?.Weekly, 10_080);
-        SparkVisible = SparkFiveHourVisible || SparkWeeklyVisible;
-        SparkFiveRemaining = spark?.FiveHour?.RemainingPercent is { } five
-            ? IsEnglish ? $"{five}% left" : $"剩余 {five}%"
-            : IsEnglish ? "Unavailable" : "不可用";
-        SparkFiveRemainingPercent = spark?.FiveHour?.RemainingPercent ?? 0;
-        SparkFiveReset = FormatReset(spark?.FiveHour) + StaleSuffix(snapshot.Freshness.IsSparkQuotaStale, snapshot.Freshness.SparkQuotaUpdatedAt);
-        SparkWeeklyRemaining = spark?.Weekly?.RemainingPercent is { } sparkWeek
-            ? IsEnglish ? $"{sparkWeek}% left" : $"剩余 {sparkWeek}%"
-            : IsEnglish ? "Unavailable" : "不可用";
-        SparkWeeklyRemainingPercent = spark?.Weekly?.RemainingPercent ?? 0;
-        SparkWeeklyReset = FormatReset(spark?.Weekly) + StaleSuffix(snapshot.Freshness.IsSparkQuotaStale, snapshot.Freshness.SparkQuotaUpdatedAt);
-
+        OnPropertyChanged(nameof(WeekElapsedText));
+        OnPropertyChanged(nameof(ProjectedUseText));
+        OnPropertyChanged(nameof(ProjectedUseHelp));
+        OnPropertyChanged(nameof(WeeklyUsedText));
+        OnPropertyChanged(nameof(WeekElapsedHelp));
         ApplyResetCredits(snapshot);
         _localTodayUsage = snapshot.LocalTodayUsage;
         _localSevenDayUsage = snapshot.LocalSevenDayUsage;
@@ -1072,6 +1134,10 @@ public sealed class MainViewModel : ObservableObject
                 ? $"Nearest expiry: {nearestExpiry.ToLocalTime().ToString("MMM d", EnglishCulture)} (in {DaysRemaining(nearestExpiry)} days)"
                 : $"最近到期：{nearestExpiry.ToLocalTime():M月d日}（{DaysRemaining(nearestExpiry)} 天后）"
             : IsEnglish ? "No expiry information" : "暂无到期信息";
+        ResetExpiryDateText = nearest?.ExpiresAt is { } knownExpiry
+            ? IsEnglish ? $"Expires {knownExpiry.ToLocalTime().ToString("MMM d", EnglishCulture)}" : $"{knownExpiry.ToLocalTime():M月d日}到期"
+            : IsEnglish ? "Expiry unknown" : "到期日未知";
+        OnPropertyChanged(nameof(ResetExpiryDateText));
         ResetTimelinePercent = nearest?.ExpiresAt is { } timelineExpiry
             ? Math.Clamp((DateTimeOffset.Now - nearest.GrantedAt.ToLocalTime()).TotalSeconds
                          / Math.Max((timelineExpiry.ToLocalTime() - nearest.GrantedAt.ToLocalTime()).TotalSeconds, 1)
@@ -1138,8 +1204,31 @@ public sealed class MainViewModel : ObservableObject
                         : $"服务端当前只返回 {ResetCreditCount} 次可用，单卡授予时间和有效期暂未返回。"
                     : IsEnglish ? "Reset credit count and details are unavailable." : "重置卡次数和单卡详情均不可用。";
 
+        _resetHistoryItems = snapshot.ResetHistory;
+        var selectedMonth = _selectedResetHistoryMonth;
+        ResetHistoryMonths.Clear();
+        foreach (var month in _resetHistoryItems.Select(item => item.OccurredAt.ToLocalTime().ToString("yyyy-MM", CultureInfo.InvariantCulture)).Distinct().OrderDescending())
+            ResetHistoryMonths.Add(month);
+        // Clearing the bound ItemsSource temporarily clears ComboBox.SelectedItem as well.
+        _selectedResetHistoryMonth = ResetHistoryMonths.Contains(selectedMonth!) ? selectedMonth : ResetHistoryMonths.FirstOrDefault();
+        OnPropertyChanged(nameof(SelectedResetHistoryMonth));
+        ApplyResetHistory();
+    }
+
+    private void ApplyResetHistory()
+    {
+        // Filter the loaded observations only; month navigation never calls app-server or SQL.
+        var rows = _resetHistoryItems.Where(item => item.OccurredAt.ToLocalTime().ToString("yyyy-MM", CultureInfo.InvariantCulture) == _selectedResetHistoryMonth)
+            .OrderByDescending(item => item.OccurredAt).ToArray();
+        ResetHistoryGranted = rows.Where(item => item.Kind == ResetHistoryKind.Granted).Sum(item => (long)item.Count).ToString(CultureInfo.InvariantCulture);
+        ResetHistoryUsed = rows.Where(item => item.Kind == ResetHistoryKind.Used).Sum(item => (long)item.Count).ToString(CultureInfo.InvariantCulture);
+        ResetHistoryExpired = rows.Where(item => item.Kind == ResetHistoryKind.Expired).Sum(item => (long)item.Count).ToString(CultureInfo.InvariantCulture);
+        OnPropertyChanged(nameof(ResetHistoryGranted));
+        OnPropertyChanged(nameof(ResetHistoryUsed));
+        OnPropertyChanged(nameof(ResetHistoryExpired));
+        OnPropertyChanged(nameof(ResetHistoryCoverage));
         ResetHistory.Clear();
-        foreach (var item in snapshot.ResetHistory)
+        foreach (var item in rows)
         {
             var (icon, description) = item.Kind switch
             {
@@ -1149,7 +1238,7 @@ public sealed class MainViewModel : ObservableObject
             };
             ResetHistory.Add(new ResetHistoryRowViewModel(
                 icon,
-                item.OccurredAt.ToLocalTime().ToString(IsEnglish ? "MMM d" : "M月d日", IsEnglish ? EnglishCulture : ChineseCulture),
+                item.OccurredAt.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 description,
                 item.IsInferred ? IsEnglish ? "Inferred" : "推测" : string.Empty,
                 item.IsInferred));
@@ -1233,6 +1322,8 @@ public sealed class MainViewModel : ObservableObject
             OfficialRangeStatus = FormatOfficialUsageStatus(officialDays);
         }
         Models.Clear();
+        ModelTokenComposition = usage?.Composition;
+        OnPropertyChanged(nameof(ModelTokenComposition));
         if (usage is null)
         {
             LocalModelRangeTokens = "0";
@@ -1246,14 +1337,14 @@ public sealed class MainViewModel : ObservableObject
         }
 
         LocalModelRangeTokens = FormatDisplayTokens(usage.TotalTokens);
-        ModelRangeCost = usage.EstimatedCostUsd.HasValue ? $"≈ ${usage.EstimatedCostUsd:0.00}" : IsEnglish ? "No price" : "暂无定价";
-        ModelRangeCacheHit = $"{usage.CacheHitPercent:0}%";
+        ModelRangeCost = usage.EstimatedCostUsd.HasValue ? $"≈ ${usage.EstimatedCostUsd:0.00}" : "—";
+        ModelRangeCacheHit = usage.ReportedCacheHitPercent is { } hit ? $"{hit:0}%" : "—";
         ModelRangeCacheSavings = usage.EstimatedCacheSavingsUsd.HasValue
             ? $"≈ ${usage.EstimatedCacheSavingsUsd:0.00}"
             : IsEnglish ? "No estimate" : "暂无估算";
         ModelRangeCostWithoutCaching = usage.EstimatedCostWithoutCachingUsd.HasValue
             ? $"≈ ${usage.EstimatedCostWithoutCachingUsd:0.00}"
-            : IsEnglish ? "No price" : "暂无定价";
+            : "—";
         ModelPricingStatus = FormatPricingStatus(usage, _lastSnapshot?.Pricing);
         var colors = new[] { "#3B76E8", "#11A9C2", "#8667E8", "#E6A63B", "#E86C91", "#7BC2DA" };
         var modelRows = usage.Models.Take(5).ToList();
@@ -1268,7 +1359,10 @@ public sealed class MainViewModel : ObservableObject
                 UsageCalculator.SaturatingSum(remainder.Select(item => item.OutputTokens)),
                 UsageCalculator.SaturatingSum(remainder.Select(item => item.ReasoningTokens)),
                 UsageCalculator.SaturatingSum(remainder.Select(item => item.TotalTokens)),
-                priced.Length == remainder.Length ? priced.Sum(item => item.EstimatedCostUsd!.Value) : null));
+                priced.Length == remainder.Length ? priced.Sum(item => item.EstimatedCostUsd!.Value) : null)
+            {
+                IncompleteCacheDetails = remainder.Any(model => model.IncompleteCacheDetails)
+            });
         }
 
         for (var index = 0; index < modelRows.Count; index++)
@@ -1278,11 +1372,16 @@ public sealed class MainViewModel : ObservableObject
             Models.Add(new ModelUsageRowViewModel(
                 model.Model,
                 FormatDisplayTokens(model.TotalTokens),
-                IsEnglish ? $"{model.CacheHitPercent:0}% cached" : $"{model.CacheHitPercent:0}% 缓存",
+                model.ReportedCacheHitPercent is { } modelHit
+                    ? IsEnglish ? $"{modelHit:0}% cached" : $"{modelHit:0}% 缓存"
+                    : "—",
                 model.EstimatedCostUsd.HasValue ? $"${model.EstimatedCostUsd:0.00}" : "—",
                 share,
                 $"{share:0}%",
-                colors[index % colors.Length]));
+                colors[index % colors.Length])
+            {
+                OpenRequests = index < 5 ? new RelayCommand(() => OpenRequestsFor(from, today, model.Model)) : null
+            });
         }
 
         HasModelRows = Models.Count > 0;
@@ -1294,6 +1393,10 @@ public sealed class MainViewModel : ObservableObject
         var month = GetOfficialDays(new DateOnly(today.Year, today.Month, 1), today.AddDays(1));
         OfficialMonthTokens = FormatOfficialTotal(month);
         OfficialMonthStatus = FormatOfficialUsageStatus(month);
+        OfficialTodayText = FormatOfficialTotal(month.Where(day => day.Date == today).ToArray());
+        OfficialReturnedText = IsEnglish ? $"{month.Length} days" : $"{month.Length} 天";
+        OnPropertyChanged(nameof(OfficialTodayText));
+        OnPropertyChanged(nameof(OfficialReturnedText));
         ApplyHistorySnapshot(snapshot, today);
     }
 
@@ -1337,6 +1440,11 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
+        if (IsQuickHistoryRange)
+        {
+            ApplyQuickHistoryLocal(snapshot);
+            return;
+        }
         var currentMonthStart = new DateOnly(today.Year, today.Month, 1);
         if (start == currentMonthStart && end == today)
         {
@@ -1378,6 +1486,7 @@ public sealed class MainViewModel : ObservableObject
         }
 
         _historyMode = mode;
+        OnPropertyChanged(nameof(HistoryRangeKey));
         OnPropertyChanged(nameof(IsHistoryMonthMode));
         OnPropertyChanged(nameof(IsHistoryCustomMode));
         HistorySelectionChanged();
@@ -1447,7 +1556,20 @@ public sealed class MainViewModel : ObservableObject
         HistoryValidationMessage = string.Empty;
         _historySelectionPending = false;
         ApplyHistoryOfficialRange(start, end);
-        BeginHistoryRangeQuery(start, end);
+        if (IsQuickHistoryRange) ApplyQuickHistoryLocal(_lastSnapshot!);
+        else BeginHistoryRangeQuery(start, end);
+    }
+
+    private void ApplyQuickHistoryLocal(DashboardSnapshot snapshot)
+    {
+        CancelHistoryRangeQuery();
+        _historyLocalUsage = _historyMode switch
+        {
+            "today" => snapshot.LocalTodayUsage,
+            "7d" => snapshot.LocalSevenDayUsage,
+            _ => snapshot.LocalThirtyDayUsage
+        };
+        ApplyHistoryLocalUsage(_historyLocalUsage);
     }
 
     private bool TryGetHistoryRange(out DateOnly start, out DateOnly end, out string validation)
@@ -1461,6 +1583,14 @@ public sealed class MainViewModel : ObservableObject
         }
 
         var today = DateOnly.FromDateTime(_lastSnapshot.RefreshedAt.DateTime);
+        if (IsQuickHistoryRange)
+        {
+            end = today;
+            start = today.AddDays(_historyMode == "today" ? 0 : _historyMode == "7d" ? -6 : -29);
+            validation = string.Empty;
+            return true;
+        }
+
         if (IsHistoryMonthMode)
         {
             if (_selectedHistoryYear <= 0 || _selectedHistoryMonth is < 1 or > 12)
@@ -1510,13 +1640,16 @@ public sealed class MainViewModel : ObservableObject
     private void ApplyHistoryOfficialRange(DateOnly start, DateOnly end)
     {
         var days = GetOfficialDays(start, end.AddDays(1));
+        var count = end.DayNumber - start.DayNumber + 1;
+        HistoryReturnedLabel = IsEnglish ? $"{days.Length} / {count} days returned" : $"已返回 {days.Length} / {count} 天";
+        OnPropertyChanged(nameof(HistoryReturnedLabel));
         var total = UsageCalculator.SaturatingSum(days.Select(day => day.Tokens));
         HistoryRangeSummary = FormatHistoryRangeSummary(start, end);
-        HistoryOfficialTokens = days.Length == 0 ? "—" : FormatDisplayTokens(total);
+        HistoryOfficialTokens = days.Length == 0 ? "—" : FormatOfficialTokens(total);
         HistoryOfficialReturnedDays = days.Length.ToString(CultureInfo.InvariantCulture);
         HistoryOfficialAverageTokens = days.Length == 0
             ? "—"
-            : FormatDisplayTokens((long)Math.Round((decimal)total / days.Length, 0, MidpointRounding.AwayFromZero));
+            : FormatOfficialTokens((long)Math.Round((decimal)total / days.Length, 0, MidpointRounding.AwayFromZero));
         var peakDay = days
             .OrderByDescending(day => day.Tokens)
             .ThenByDescending(day => day.Date)
@@ -1528,22 +1661,44 @@ public sealed class MainViewModel : ObservableObject
         HistoryOfficialStatus = FormatOfficialUsageStatus(days);
         HasHistoryOfficialDays = days.Length > 0;
         DailyUsage.Clear();
+        AnalysisDailyRows.Clear();
         var peak = Math.Max(days.Select(day => day.Tokens).DefaultIfEmpty(0).Max(), 1);
+        // Render unreported stretches as a single gap. Only returned buckets ever enter DailyUsage or the official totals.
+        int nextDay = end.DayNumber;
         foreach (var day in days)
         {
-            DailyUsage.Add(new DailyUsageRowViewModel(
-                day.Date.ToString(IsEnglish ? "MMM d, yyyy dddd" : "yyyy年M月d日 dddd", IsEnglish ? EnglishCulture : ChineseCulture),
-                FormatDisplayTokens(day.Tokens),
-                (double)day.Tokens / peak * 100));
+            if (nextDay > day.Date.DayNumber) AddMissingDays(day.Date.AddDays(1), DateOnly.FromDayNumber(nextDay));
+            var row = new DailyUsageRowViewModel(
+                day.Date.ToString(IsEnglish ? "MMM d, yyyy" : "yyyy年M月d日", IsEnglish ? EnglishCulture : ChineseCulture),
+                FormatDisplayTokens(day.Tokens), (double)day.Tokens / peak * 100)
+            {
+                OpenRequests = new RelayCommand(() => OpenRequestsFor(day.Date, day.Date))
+            };
+            DailyUsage.Add(row);
+            AnalysisDailyRows.Add(row);
+            nextDay = day.Date.DayNumber - 1;
+        }
+        if (days.Length > 0 && nextDay >= start.DayNumber) AddMissingDays(start, DateOnly.FromDayNumber(nextDay));
+
+        void AddMissingDays(DateOnly from, DateOnly through)
+        {
+            string label = from == through ? from.ToString("yyyy-MM-dd") : $"{from:yyyy-MM-dd} – {through:yyyy-MM-dd}";
+            AnalysisDailyRows.Add(new DailyUsageRowViewModel(label, IsEnglish ? "Missing" : "未返回", 0)
+            {
+                IsMissing = true,
+                OpenRequests = new RelayCommand(() => OpenRequestsFor(from, through))
+            });
         }
 
         _historyAppliedStart = start;
         _historyAppliedEnd = end;
         HistoryTrend = new HistoryTrendData(start, end, days);
+        SetRequestAnalysisRange(start, end);
     }
 
     private string FormatHistoryRangeSummary(DateOnly start, DateOnly end)
     {
+        if (IsQuickHistoryRange) return $"{start:M/d} – {end:M/d}";
         if (IsHistoryMonthMode)
         {
             return start.ToString(IsEnglish ? "MMMM yyyy" : "yyyy年M月", IsEnglish ? EnglishCulture : ChineseCulture);
@@ -1562,6 +1717,8 @@ public sealed class MainViewModel : ObservableObject
         _historyRangeCancellation = cancellation;
         IsHistoryRangeLoading = true;
         _historyLocalUsage = null;
+        ApplyAnalysisModels(null);
+        SetRequestAnalysisMetrics(null);
         HistoryLocalCost = "—";
         HistoryLocalTokens = "—";
         HistoryLocalCacheHit = "—";
@@ -1620,6 +1777,8 @@ public sealed class MainViewModel : ObservableObject
 
     private void ApplyHistoryLocalUsage(UsageAggregation usage)
     {
+        SetRequestAnalysisMetrics(usage);
+        ApplyAnalysisModels(usage);
         if (usage.TotalTokens <= 0)
         {
             HistoryLocalCost = "—";
@@ -1633,32 +1792,89 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        HistoryLocalCost = usage.EstimatedCostUsd.HasValue ? $"≈ ${usage.EstimatedCostUsd:0.00}" : "—";
+        HistoryLocalCost = FormatAnalysisCost(usage.EstimatedCostUsd);
         HistoryLocalTokens = FormatDisplayTokens(usage.TotalTokens);
-        var inputTokens = UsageCalculator.SaturatingSum(
-            [usage.Composition.UncachedInputTokens, usage.Composition.CachedInputTokens]);
-        HistoryLocalCacheHit = inputTokens > 0 ? $"{usage.CacheHitPercent:0}%" : "—";
-        HistoryLocalCostWithoutCaching = usage.EstimatedCostWithoutCachingUsd.HasValue
-            ? $"≈ ${usage.EstimatedCostWithoutCachingUsd:0.00}"
-            : "—";
-        HistoryLocalCacheSavings = usage.EstimatedCacheSavingsUsd.HasValue
-            ? $"≈ ${usage.EstimatedCacheSavingsUsd:0.00}"
-            : "—";
+        HistoryLocalCacheHit = usage.ReportedCacheHitPercent is { } hit ? $"{hit:0.#}%" : "—";
+        HistoryLocalCostWithoutCaching = FormatAnalysisCost(usage.EstimatedCostWithoutCachingUsd);
+        HistoryLocalCacheSavings = FormatAnalysisCost(usage.EstimatedCacheSavingsUsd);
         HistoryLocalPricingStatus = FormatPricingStatus(usage, _lastSnapshot?.Pricing);
     }
 
+    public string HistoryReturnedLabel { get; private set; } = "—";
+    public string AnalysisTodaySampleNote { get; private set; } = string.Empty;
+    public string AnalysisTodaySampleHelp { get; private set; } = string.Empty;
+    public bool HasAnalysisTodaySample => AnalysisTodaySampleNote.Length > 0;
+    public bool HasAnalysisLocalTotals { get; private set; }
+    public string AnalysisPricingCoverage { get; private set; } = "—";
+    public string AnalysisLocalTokenText { get; private set; } = "—";
+    public string AnalysisCacheHelp { get; private set; } = "—";
+    public ObservableCollection<AnalysisModelRow> AnalysisModels { get; } = [];
+
+    private void ApplyAnalysisModels(UsageAggregation? usage)
+    {
+        AnalysisModels.Clear();
+        AnalysisTodaySampleNote = string.Empty;
+        AnalysisTodaySampleHelp = string.Empty;
+        HasAnalysisLocalTotals = usage is { TotalTokens: > 0 };
+        if (_historyMode == "today" && !HasHistoryOfficialDays && HasAnalysisLocalTotals && _lastSnapshot is { } snapshot)
+        {
+            AnalysisTodaySampleNote = IsEnglish ? $"≈ {usage!.TotalTokens:N0} tokens · local today sample" : $"≈ {usage!.TotalTokens:N0} Token · 今日临时样本";
+            AnalysisTodaySampleHelp = snapshot.Freshness.HasCurrentDailyUsageResponse
+                ? IsEnglish ? "The official daily request succeeded. Today's bucket has not been returned." : "官方日用量已同步，尚未返回今天的数据。"
+                : IsEnglish ? "The official daily usage request failed." : "官方日用量请求失败。";
+            AnalysisTodaySampleHelp += IsEnglish ? $" Local view refreshed {snapshot.RefreshedAt:HH:mm}." : $" 本机刷新于 {snapshot.RefreshedAt:HH:mm}。";
+        }
+        OnPropertyChanged(nameof(HasAnalysisLocalTotals));
+        OnPropertyChanged(nameof(AnalysisTodaySampleNote));
+        OnPropertyChanged(nameof(AnalysisTodaySampleHelp));
+        OnPropertyChanged(nameof(HasAnalysisTodaySample));
+        AnalysisPricingCoverage = "—";
+        AnalysisLocalTokenText = "—";
+        AnalysisCacheHelp = "—";
+        if (usage is { TotalTokens: > 0 })
+        {
+            double coverage = 100d * usage.PricedTokens / usage.TotalTokens;
+            AnalysisPricingCoverage = IsEnglish ? $"Priced {coverage:0.#}%" : $"已定价 {coverage:0.#}%";
+            AnalysisLocalTokenText = $"{usage.TotalTokens:N0} Token";
+            var cached = usage.Composition.CachedInputTokens;
+            var input = UsageCalculator.SaturatingSum([cached, usage.Composition.UncachedInputTokens]);
+            AnalysisCacheHelp = usage.ReportedCacheHitPercent.HasValue
+                ? IsEnglish ? $"{cached:N0} cached input tokens out of {input:N0} input tokens." : $"{input:N0} 个输入 Token 中，{cached:N0} 个命中缓存。"
+                : IsEnglish ? "A rate requires reported input and cached input counts with a positive input total." : "计算命中率需要输入和缓存输入计数齐全，且输入总数大于零。";
+            foreach (var model in usage.Models)
+            {
+                var share = 100d * model.TotalTokens / usage.TotalTokens;
+                var name = model.Model == "unknown" ? IsEnglish ? "Unknown model" : "未知模型" : model.Model;
+                AnalysisModels.Add(new(name, model.TotalTokens.ToString("N0"), $"{share:0.#}%",
+                    new RelayCommand(() => OpenRequestsFor(_historyAppliedStart, _historyAppliedEnd, model.Model))));
+            }
+        }
+        OnPropertyChanged(nameof(AnalysisPricingCoverage));
+        OnPropertyChanged(nameof(AnalysisLocalTokenText));
+        OnPropertyChanged(nameof(AnalysisCacheHelp));
+    }
+
+    private static string FormatAnalysisCost(decimal? cost) => cost is null ? "—"
+        : cost is > 0 and < 1 ? $"≈ ${cost:0.0000}" : $"≈ ${cost:0.00}";
+
     private void ClearHistoryResults(string status)
     {
+        SetRequestAnalysisRange(null, null);
         HistoryTrend = null;
         DailyUsage.Clear();
+        AnalysisDailyRows.Clear();
         HasHistoryOfficialDays = false;
         HistoryOfficialTokens = "—";
         HistoryOfficialReturnedDays = "0";
+        HistoryReturnedLabel = "—";
+        OnPropertyChanged(nameof(HistoryReturnedLabel));
         HistoryOfficialAverageTokens = "—";
         HistoryOfficialPeakDate = "—";
         HistoryOfficialPeakTokens = "—";
         HistoryOfficialStatus = status;
         _historyLocalUsage = null;
+        ApplyAnalysisModels(null);
+        SetRequestAnalysisMetrics(null);
         HistoryLocalCost = "—";
         HistoryLocalTokens = "—";
         HistoryLocalCacheHit = "—";
@@ -1684,7 +1900,7 @@ public sealed class MainViewModel : ObservableObject
             .ToArray();
 
     private string FormatOfficialTotal(IReadOnlyList<DailyUsagePoint> days)
-        => days.Count == 0 ? "—" : FormatDisplayTokens(UsageCalculator.SaturatingSum(days.Select(item => item.Tokens)));
+        => days.Count == 0 ? "—" : FormatOfficialTokens(UsageCalculator.SaturatingSum(days.Select(item => item.Tokens)));
 
     private string FormatOfficialUsageStatus(IReadOnlyList<DailyUsagePoint> days)
     {
@@ -1727,11 +1943,6 @@ public sealed class MainViewModel : ObservableObject
            && window.UsedPercent.HasValue
            && window.ResetsAt > DateTimeOffset.UtcNow;
 
-    private string FormatReset(RateLimitWindowSnapshot? window)
-        => window?.ResetsAt is { } reset
-            ? IsEnglish ? $"Resets {reset.ToLocalTime().ToString("MMM d HH:mm", EnglishCulture)}" : $"{reset.ToLocalTime():M月d日 HH:mm} 重置"
-            : IsEnglish ? "Reset time unavailable" : "重置时间未返回";
-
     private string FormatCompactReset(RateLimitWindowSnapshot? window)
         => window?.ResetsAt is { } reset
             ? IsEnglish ? $"Resets {reset.ToLocalTime():M/d HH:mm}" : $"{reset.ToLocalTime():M/d HH:mm} 重置"
@@ -1766,7 +1977,6 @@ public sealed class MainViewModel : ObservableObject
         var localized = warning
             .Replace("通用 5 小时额度", "General 5-hour quota", StringComparison.Ordinal)
             .Replace("周额度", "Weekly quota", StringComparison.Ordinal)
-            .Replace("Spark 额度", "Spark quota", StringComparison.Ordinal)
             .Replace("重置卡", "Reset credits", StringComparison.Ordinal)
             .Replace("官方每日用量", "Official daily usage", StringComparison.Ordinal)
             .Replace("官方汇总", "Official summary", StringComparison.Ordinal)
@@ -1795,20 +2005,21 @@ public sealed class MainViewModel : ObservableObject
 
     private string FormatPricingStatus(UsageAggregation usage, PricingSnapshot? pricing)
     {
-        var pricedTokens = usage.Models
-            .Where(item => item.EstimatedCostUsd.HasValue);
-        var coveredTokens = UsageCalculator.SaturatingSum(pricedTokens.Select(item => item.TotalTokens));
-        var coverage = usage.TotalTokens <= 0 ? 0 : (double)coveredTokens / usage.TotalTokens * 100;
+        var coverage = usage.TotalTokens <= 0 ? 0 : 100d * usage.PricedTokens / usage.TotalTokens;
         var source = pricing is null
             ? IsEnglish ? "Public API prices" : "公开 API 单价"
             : pricing.IsLive
                 ? IsEnglish ? "Official prices fetched at startup" : "本次启动获取的官方价格"
                 : IsEnglish ? "Cached or built-in price snapshot" : pricing.StatusMessage ?? "价格快照";
+        if (pricing is not null) source += $" · {pricing.UpdatedAt.ToLocalTime():yyyy-MM-dd HH:mm}";
         return IsEnglish ? $"{source} · Prices cover {coverage:0}% of local tokens" : $"{source} · 定价覆盖 {coverage:0}% 本地样本";
     }
 
     public static string FormatTokens(long value)
         => TokenDisplayFormatter.Format(value);
+
+    private string FormatOfficialTokens(long value) => !IsEnglish && value is >= 10000 and < 100000000
+        ? $"{value / 10000d:0.##} 万" : FormatDisplayTokens(value);
 
     private string FormatDisplayTokens(long value)
     {
@@ -1907,7 +2118,10 @@ public sealed class MainViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(IsChinese));
+        OnPropertyChanged(nameof(WeekElapsedHelp));
+        OnRequestLanguageChanged();
         OnPropertyChanged(nameof(ResetCreditCountText));
+        OnPropertyChanged(nameof(ResetHistoryCoverage));
         UpdateLocalizedUpdateStatus();
         LanguageChanged?.Invoke(this, new LanguageChangedEventArgs(value));
         StartupStatus = StartupEnabled
