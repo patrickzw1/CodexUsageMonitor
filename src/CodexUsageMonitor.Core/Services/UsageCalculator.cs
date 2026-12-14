@@ -27,10 +27,18 @@ public static class UsageCalculator
             Math.Max(output - reasoning, 0),
             reasoning)
         {
-            InputBreakdownKnown = rows.All(row => !row.IncompleteCacheDetails),
+            InputBreakdownKnown = observations.All(item => item.HasInputTokens) && rows.All(row => !row.IncompleteCacheDetails),
             OutputBreakdownKnown = observations.All(item => item.HasOutputTokens && (item.OutputTokens == 0 || item.HasReasoningTokens))
         };
 
+        // Do not label legacy totals or missing cached/reasoning counts as uncached input or visible output.
+        var knownInputs = observations.Where(item => item.HasInputTokens && item.HasCachedInputTokens);
+        var knownOutputs = observations.Where(item => item.HasOutputTokens && item.HasReasoningTokens);
+        var classified = new TokenComposition(
+            SaturatingSum(knownInputs.Select(item => Math.Max(0, item.InputTokens - item.CachedInputTokens))),
+            SaturatingSum(knownInputs.Select(item => Math.Min(item.InputTokens, item.CachedInputTokens))),
+            SaturatingSum(knownOutputs.Select(item => Math.Max(0, item.OutputTokens - item.ReasoningTokens))),
+            SaturatingSum(knownOutputs.Select(item => Math.Min(item.OutputTokens, item.ReasoningTokens))));
         var pricedRows = rows.Where(item => item.EstimatedCostUsd.HasValue).ToArray();
         decimal? cost = pricedRows.Length == 0 ? null : SaturatingDecimalSum(pricedRows.Select(item => item.EstimatedCostUsd!.Value));
         decimal? savings = pricedRows.Length == 0 ? null : SaturatingDecimalSum(pricedRows.Select(item => item.CacheSavingsUsd!.Value));
@@ -46,6 +54,7 @@ public static class UsageCalculator
             savings,
             input <= 0 ? 0 : (double)cached / input * 100)
         {
+            ClassifiedComposition = classified,
             EstimatedCostWithoutCachingUsd = costWithoutCaching,
             IncompleteCacheDetails = rows.Any(row => row.IncompleteCacheDetails),
             ObservationCount = observations.Count,
@@ -111,7 +120,8 @@ public static class UsageCalculator
 
         var summary = new ModelUsageSummary(model, input, cached, output, reasoning, total, null)
         {
-            IncompleteCacheDetails = items.Any(item => !item.HasInputTokens || (item.InputTokens > 0 && !item.HasCachedInputTokens))
+            // A total-only legacy row contributes no input to the denominator.
+            IncompleteCacheDetails = items.Any(item => item.InputTokens > 0 && (!item.HasInputTokens || !item.HasCachedInputTokens))
         };
         if (!TryGetPrice(model, prices, out var price)) return summary;
         var priced = items.Where(item => item.HasCostBreakdown).ToArray();

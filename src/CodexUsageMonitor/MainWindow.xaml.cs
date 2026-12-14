@@ -18,6 +18,7 @@ public partial class MainWindow : System.Windows.Window
     {
         InitializeComponent();
         DataContext = viewModel;
+        IsVisibleChanged += (_, _) => { if (!IsVisible) viewModel.DismissRequestNames(); };
         SourceInitialized += (_, _) => WindowBackdrop.Apply(this, ThemeManager.IsDarkMode);
         WindowFrame.SizeChanged += (_, size) =>
         {
@@ -197,10 +198,26 @@ public partial class MainWindow : System.Windows.Window
             {
                 SettingsPopup.IsOpen = false;
             }
+            else if (e.OriginalSource is Controls.OfficialMonthChart { Detail: not null })
+            {
+                // The chart clears its inline day before Escape hides the window.
+                base.OnPreviewKeyDown(e);
+                return;
+            }
             else if (HistoryPage.HasOpenInputPopup || ResetPage.HasOpenInputPopup || RequestsPage.HasOpenInputPopup)
             {
                 // Let the native input handle Escape before page navigation, including date cancellation.
                 base.OnPreviewKeyDown(e);
+                return;
+            }
+            else if (DataContext is MainViewModel { IsNameConfirmationPending: true } names)
+            {
+                names.DismissRequestNames();
+                RequestsPage.ShowNamesButton.Focus();
+            }
+            else if (RequestsPage.CollapseDetails())
+            {
+                e.Handled = true;
                 return;
             }
             else if (DataContext is MainViewModel viewModel && !viewModel.IsOverviewVisible)

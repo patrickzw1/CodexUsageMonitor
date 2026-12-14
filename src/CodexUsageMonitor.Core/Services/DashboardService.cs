@@ -96,23 +96,32 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
         return Task.Run(async () =>
         {
             await EnsureInitializedAsync(cancellationToken);
-            var from = filter.StartDate is { } start ? UsageTimeRanges.StartOfLocalDayUtc(start, _timeZone) : (DateTimeOffset?)null;
-            var until = filter.EndDate is { } end && end < DateOnly.MaxValue
-                ? UsageTimeRanges.StartOfLocalDayUtc(end.AddDays(1), _timeZone) : (DateTimeOffset?)null;
-            var events = await _repository.QueryRequestEventsAsync(from, until, filter.SessionCode, filter.Model,
-                cursor, pageSize + 1, cancellationToken);
-            var pricing = _latestPricing;
-            var rows = events.Take(pageSize).Select(item => UsageCalculator.PriceRequest(item, pricing.Prices)).ToArray();
-            var next = events.Count > pageSize ? new RequestCursor(rows[^1].Usage.TimestampUtc, rows[^1].Usage.EventKey) : null;
-            return new RequestPage(rows, next);
+            var (from, until) = RequestBounds(filter);
+            return await _repository.QueryRequestEventsAsync(from, until, filter, cursor, pageSize, _latestPricing.Prices, cancellationToken);
         }, cancellationToken);
     }
 
+    private (DateTimeOffset? From, DateTimeOffset? Until) RequestBounds(RequestFilter filter) =>
+        (filter.StartDate is { } start ? UsageTimeRanges.StartOfLocalDayUtc(start, _timeZone) : null,
+         filter.EndDate is { } end && end < DateOnly.MaxValue ? UsageTimeRanges.StartOfLocalDayUtc(end.AddDays(1), _timeZone) : null);
+
     public Task<RequestFilterOptions> GetRequestFilterOptionsAsync(CancellationToken cancellationToken = default) =>
+        GetRequestFilterOptionsAsync(new(), cancellationToken);
+
+    public Task<RequestFilterOptions> GetRequestFilterOptionsAsync(RequestFilter filter, CancellationToken cancellationToken) =>
         Task.Run(async () =>
         {
             await EnsureInitializedAsync(cancellationToken);
-            return await _repository.GetRequestFilterOptionsAsync(cancellationToken);
+            var (from, until) = RequestBounds(filter);
+            return await _repository.GetRequestFilterOptionsAsync(from, until, filter.Model, cancellationToken);
+        }, cancellationToken);
+
+    public Task<IReadOnlyDictionary<string, string>> ReadSessionNamesAsync(CancellationToken cancellationToken) =>
+        Task.Run(async () =>
+        {
+            await EnsureInitializedAsync(cancellationToken);
+            var names = await _appServerClient.ReadThreadNamesAsync(cancellationToken);
+            return await _repository.MapSessionNamesAsync(names, cancellationToken);
         }, cancellationToken);
 
     private async Task<DashboardSnapshot> RefreshCoreAsync(
@@ -227,27 +236,28 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
             warnings.Enqueue("额度不可用");
         }
 
-        var storedUsage = await _repository.GetLatestOfficialUsageAsync(cancellationToken);
-        if (appServer.Usage is not null
-            && (completeness.UsageSummary || completeness.DailyUsage))
+        var localNow = TimeZoneInfo.ConvertTime(nowUtc, _timeZone);
+        var today = DateOnly.FromDateTime(localNow.DateTime);
+        var hasDailyResponse = appServer.HasDailyUsageResponse || completeness.DailyUsage;
+        var returnedDays = hasDailyResponse ? appServer.Usage?.DailyUsage ?? [] : [];
+        var acceptedDays = returnedDays.Where(day => day.Date <= today).ToArray();
+        var currentUsage = appServer.Usage is null ? null : appServer.Usage with { DailyUsage = acceptedDays };
+        if (currentUsage is not null && (completeness.UsageSummary || acceptedDays.Length > 0))
         {
             await _repository.SaveOfficialUsagePartitionsAsync(
-                appServer.Usage,
+                currentUsage,
                 appServer.CapturedAt,
                 completeness.UsageSummary,
-                completeness.DailyUsage,
+                acceptedDays.Length > 0,
                 cancellationToken);
-            storedUsage = await _repository.GetLatestOfficialUsageAsync(cancellationToken);
         }
 
-        var currentUsage = appServer.Usage;
+        var storedUsage = await _repository.GetLatestOfficialUsageAsync(cancellationToken);
         var summarySource = completeness.UsageSummary
             ? currentUsage
             : storedUsage?.Usage ?? currentUsage;
         // 官方按日历史在保存后统一读取；部分响应只修正返回日期，不丢弃其他官方历史。
-        var currentDays = completeness.DailyUsage
-            ? (currentUsage?.DailyUsage ?? []).Select(day => day.Date).ToHashSet()
-            : [];
+        var currentDays = acceptedDays.Select(day => day.Date).ToHashSet();
         var dailySource = storedUsage?.Usage ?? currentUsage;
         var officialUsage = summarySource is null && dailySource is null
             ? null
@@ -258,11 +268,12 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
                 summarySource?.LongestStreakDays,
                 (dailySource?.DailyUsage ?? []).Select(day => day with { IsCached = !currentDays.Contains(day.Date) }).ToArray());
         var summaryUpdatedAt = completeness.UsageSummary ? appServer.CapturedAt : storedUsage?.SummaryCapturedAt;
-        var dailyUpdatedAt = completeness.DailyUsage ? appServer.CapturedAt : storedUsage?.DailyUsageCapturedAt;
+        var dailyUpdatedAt = acceptedDays.Length > 0 ? appServer.CapturedAt : storedUsage?.DailyUsageCapturedAt;
         var summaryStale = !completeness.UsageSummary && storedUsage?.SummaryCapturedAt is not null;
         var dailyStale = officialUsage?.DailyUsage.Any(day => day.IsCached) == true;
         AddPartitionWarning(warnings, "官方汇总", summaryStale, summaryUpdatedAt);
-        AddPartitionWarning(warnings, "官方每日用量", dailyStale, dailyUpdatedAt);
+        // A shorter response may leave older dates cached without any failure of today's read.
+        AddPartitionWarning(warnings, "官方每日用量", dailyStale && !hasDailyResponse, dailyUpdatedAt);
 
         var quotaUpdatedAt = Latest(generalFiveHourUpdatedAt, generalWeeklyUpdatedAt) ?? storedQuota?.CapturedAt;
         var quotaStale = generalFiveHourStale || generalWeeklyStale || resetStale;
@@ -293,7 +304,7 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
             pricing,
             history,
             pace,
-            TimeZoneInfo.ConvertTime(nowUtc, _timeZone),
+            localNow,
             string.Join("；", warnings.Where(message => !string.IsNullOrWhiteSpace(message)).Distinct()))
         {
             Freshness = new DashboardPartitionFreshness(
@@ -312,7 +323,8 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
                 IsGeneralFiveHourQuotaStale = generalFiveHourStale,
                 GeneralWeeklyQuotaUpdatedAt = generalWeeklyUpdatedAt,
                 IsGeneralWeeklyQuotaStale = generalWeeklyStale,
-                HasCurrentDailyUsageResponse = appServer.HasDailyUsageResponse
+                HasCurrentDailyUsageResponse = hasDailyResponse,
+                HasInvalidDailyRows = appServer.HasInvalidDailyRows || acceptedDays.Length != returnedDays.Count
             }
         };
 

@@ -25,10 +25,69 @@ public partial class RequestsView : System.Windows.Controls.UserControl
     internal bool HasOpenInputPopup => IsVisible &&
         (DateFilter.IsDropDownOpen || SessionFilter.IsDropDownOpen || ModelFilter.IsDropDownOpen || DayPicker.IsDropDownOpen);
 
+    public static readonly DependencyProperty SummaryColumnsProperty =
+        DependencyProperty.Register(nameof(SummaryColumns), typeof(int), typeof(RequestsView), new PropertyMetadata(4));
+    public int SummaryColumns { get => (int)GetValue(SummaryColumnsProperty); private set => SetValue(SummaryColumnsProperty, value); }
+
+    private void Names_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not ViewModels.MainViewModel model) return;
+        model.ToggleRequestNames();
+        if (model.IsNameConfirmationPending) CancelNamesButton.Focus();
+    }
+
+    private void CancelNames_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is ViewModels.MainViewModel model) model.DismissRequestNames();
+        ShowNamesButton.Focus();
+    }
+
+    private void ConfirmNames_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is ViewModels.MainViewModel model) model.ConfirmRequestNames();
+        ShowNamesButton.Focus();
+    }
+
+    internal bool CollapseDetails()
+    {
+        if (!IsVisible || Ledger.SelectedIndex < 0) return false;
+        Ledger.UnselectAll();
+        return true;
+    }
+
+    private void Ledger_PreviewMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject target &&
+            ItemsControl.ContainerFromElement(Ledger, target) is DataGridRow { IsSelected: true } &&
+            target is System.Windows.Media.Visual visual &&
+            FindCell(visual) is not null)
+            e.Handled = CollapseDetails();
+    }
+
+    private static DataGridCell? FindCell(DependencyObject? element)
+    {
+        while (element is not null && element is not DataGridRow)
+        {
+            if (element is DataGridCell cell) return cell;
+            element = System.Windows.Media.VisualTreeHelper.GetParent(element);
+        }
+        return null;
+    }
+
+    private void Ledger_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.Enter || e.OriginalSource is System.Windows.Controls.Button) return;
+        if (Ledger.CurrentItem is not { } item) return;
+        if (Ledger.SelectedItem == item) CollapseDetails();
+        else Ledger.SelectedItem = item;
+        e.Handled = true;
+    }
+
     private void Ledger_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         LedgerBodyWidth = Math.Max(0, Math.Floor(e.NewSize.Width - SystemParameters.VerticalScrollBarWidth - 8));
-        IsCompact = LedgerBodyWidth < 740;
+        IsCompact = LedgerBodyWidth < 765;
+        SummaryColumns = LedgerBodyWidth < 680 ? 2 : 4;
         var visibility = IsCompact ? Visibility.Collapsed : Visibility.Visible;
         InputColumn.Visibility = OutputColumn.Visibility = CacheColumn.Visibility =
             WaitColumn.Visibility = SpeedColumn.Visibility = visibility;

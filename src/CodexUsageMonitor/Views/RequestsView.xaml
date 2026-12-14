@@ -9,6 +9,15 @@
                 <PropertyGroupDescription PropertyName="Day" />
             </CollectionViewSource.GroupDescriptions>
         </CollectionViewSource>
+        <DataTemplate x:Key="ChoiceLabel">
+            <TextBlock Text="{Binding Label}" MaxWidth="216" TextTrimming="CharacterEllipsis" />
+        </DataTemplate>
+        <Style x:Key="RequestMetric" TargetType="Border">
+            <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+            <Setter Property="BorderThickness" Value="1,0,0,0"/>
+            <Setter Property="Padding" Value="18,0,10,0"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+        </Style>
         <Style x:Key="LedgerLabel" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
             <Setter Property="FontSize" Value="12" />
@@ -38,29 +47,99 @@
             </Setter>
         </Style>
     </UserControl.Resources>
-    <Grid Margin="20,6,20,12">
+    <Grid Margin="20,10,20,12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <TextBlock Text="{DynamicResource LocReqTitle}" Style="{StaticResource PageTitle}" Margin="0,0,0,12" />
-        <WrapPanel Grid.Row="1" Margin="0,0,0,10">
-            <ComboBox x:Name="DateFilter" Width="136" Margin="0,0,8,4" Style="{StaticResource HistoryComboBox}"
-                      DisplayMemberPath="Label" ItemsSource="{Binding RequestDates}" SelectedItem="{Binding SelectedRequestDate}"
-                      AutomationProperties.Name="{DynamicResource LocReqDate}" />
-            <DatePicker x:Name="DayPicker" Width="140" Margin="0,0,8,4" Style="{StaticResource HistoryDatePicker}"
-                        Visibility="{Binding IsRequestDateCustom, Converter={StaticResource BoolToVisibility}}"
-                        SelectedDate="{Binding RequestDay}" AutomationProperties.Name="{DynamicResource LocReqDate}" />
-            <ComboBox x:Name="SessionFilter" Width="136" Margin="0,0,8,4" Style="{StaticResource HistoryComboBox}"
-                      DisplayMemberPath="Label" ItemsSource="{Binding RequestSessions}" SelectedItem="{Binding SelectedRequestSession}"
-                      AutomationProperties.Name="{DynamicResource LocReqSessionPicker}" />
-            <ComboBox x:Name="ModelFilter" Width="158" Margin="0,0,0,4" Style="{StaticResource HistoryComboBox}"
-                      DisplayMemberPath="Label" ItemsSource="{Binding RequestModels}" SelectedItem="{Binding SelectedRequestModel}"
-                      AutomationProperties.Name="{DynamicResource LocReqModelPicker}" />
-        </WrapPanel>
-        <DataGrid x:Name="Ledger" Grid.Row="2" ItemsSource="{Binding Source={StaticResource RequestLedger}}"
+        <StackPanel>
+            <DockPanel Margin="0,0,0,14">
+                <Button DockPanel.Dock="Right" Style="{StaticResource DataLink}" x:Name="ShowNamesButton" Margin="14,0,0,0" Click="Names_Click"
+                        ui:MetricHint.Text="{DynamicResource LocNamesHint}">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Data="M0,6 Q9,-6 18,6 Q9,18 0,6 M12,6 A3,3 0 1 1 6,6 A3,3 0 1 1 12,6"
+                              Margin="0,0,8,0" VerticalAlignment="Center" StrokeThickness="1.3" Stroke="{DynamicResource InkBrush}" />
+                        <TextBlock Text="{DynamicResource LocShowNames}" Visibility="{Binding ShowRequestNames, Converter={StaticResource InverseBoolToVisibility}}" />
+                        <TextBlock Text="{DynamicResource LocHideNames}" Visibility="{Binding ShowRequestNames, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+                </Button>
+                <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Text="{DynamicResource LocReqTitle}" Style="{StaticResource PageTitle}" /></Viewbox>
+            </DockPanel>
+            <Border Padding="12,8" Margin="0,0,0,10" CornerRadius="8" Background="{DynamicResource InsetBrush}"
+                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                    Visibility="{Binding IsNameConfirmationPending, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <TextBlock Text="{DynamicResource LocNamesScope}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                    <WrapPanel HorizontalAlignment="Right" Margin="0,6,0,0">
+                        <Button x:Name="CancelNamesButton" Style="{StaticResource ButtonSecondary}" Content="{DynamicResource LocNamesCancel}"
+                                Click="CancelNames_Click" Margin="0,0,8,0" />
+                        <Button x:Name="ConfirmNamesButton" Style="{StaticResource ButtonPrimary}" Content="{DynamicResource LocNamesConfirm}"
+                                Click="ConfirmNames_Click" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+            <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,13" Margin="0,0,0,12">
+                <UniformGrid Columns="{Binding SummaryColumns, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                    <StackPanel Margin="6,0,10,4">
+                        <TextBlock Text="{DynamicResource LocReqCount}" Style="{StaticResource LedgerLabel}" FontSize="14" />
+                        <TextBlock Text="{Binding TotalRequests}" Style="{StaticResource MetricValue}" />
+                    </StackPanel>
+                    <Border Style="{StaticResource RequestMetric}">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{DynamicResource LocReqOutput}" Style="{StaticResource LedgerLabel}" FontSize="14" />
+                                <TextBlock Text="{Binding OutputCoverage}" Style="{StaticResource LedgerLabel}" Margin="6,0" />
+                            </StackPanel>
+                            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Text="{Binding TotalOutput}" Style="{StaticResource MetricValue}" /></Viewbox>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource RequestMetric}" Focusable="True" ui:MetricHint.Text="{DynamicResource LocReqCacheHelp}">
+                        <StackPanel>
+                            <TextBlock Text="{DynamicResource LocReqCacheRate}" Style="{StaticResource LedgerLabel}" FontSize="14" />
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding TotalCacheRate}" Style="{StaticResource MetricValue}" />
+                                <ProgressBar Style="{StaticResource FlatProgressBar}" Margin="0,0,10,0" Foreground="{DynamicResource GreenBrush}"
+                                             Value="{Binding TotalCachePercent, Mode=OneWay}" Maximum="100" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource RequestMetric}" Focusable="True" ui:MetricHint.Text="{DynamicResource LocReqCostHelp}">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{DynamicResource LocReqCost}" Style="{StaticResource LedgerLabel}" FontSize="14" />
+                                <TextBlock Text="{Binding PriceCoverage}" Style="{StaticResource LedgerLabel}" Margin="6,0" />
+                            </StackPanel>
+                            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Text="{Binding TotalRequestCost}" Style="{StaticResource MetricValue}" /></Viewbox>
+                        </StackPanel>
+                    </Border>
+                </UniformGrid>
+            </Border>
+        </StackPanel>
+        <DockPanel Grid.Row="1" Margin="0,0,0,6">
+            <Button DockPanel.Dock="Right" Style="{StaticResource TextLink}" Content="{Binding SortText}" VerticalAlignment="Top" Command="{Binding SortRequestsCommand}"
+                    Visibility="{Binding IsCompact, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource InverseBoolToVisibility}}" />
+            <WrapPanel>
+                <ComboBox x:Name="DateFilter" Width="136" Margin="0,0,8,4" Style="{StaticResource HistoryComboBox}"
+                          ItemTemplate="{StaticResource ChoiceLabel}" ItemsSource="{Binding RequestDates}" SelectedItem="{Binding SelectedRequestDate}"
+                          AutomationProperties.Name="{DynamicResource LocReqDate}" />
+                <DatePicker x:Name="DayPicker" Width="140" Margin="0,0,8,4" Style="{StaticResource HistoryDatePicker}"
+                            Visibility="{Binding IsRequestDateCustom, Converter={StaticResource BoolToVisibility}}"
+                            SelectedDate="{Binding RequestDay}" AutomationProperties.Name="{DynamicResource LocReqDate}" />
+                <ComboBox x:Name="SessionFilter" Width="166" Margin="0,0,8,4" Style="{StaticResource HistoryComboBox}"
+                          ItemTemplate="{StaticResource ChoiceLabel}" ItemsSource="{Binding RequestSessions}" SelectedItem="{Binding SelectedRequestSession}"
+                          AutomationProperties.Name="{DynamicResource LocReqSessionPicker}" />
+                <ComboBox x:Name="ModelFilter" Width="158" Margin="0,0,0,4" Style="{StaticResource HistoryComboBox}"
+                          ItemTemplate="{StaticResource ChoiceLabel}" ItemsSource="{Binding RequestModels}" SelectedItem="{Binding SelectedRequestModel}"
+                          AutomationProperties.Name="{DynamicResource LocReqModelPicker}" />
+                <Button Margin="10,0,0,4" Style="{StaticResource TextLink}" Content="{Binding SortText}" Command="{Binding SortRequestsCommand}"
+                        Visibility="{Binding IsCompact, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}" />
+                <Button Style="{StaticResource TextLink}" Margin="5,0,0,4" Content="{DynamicResource LocReqClear}"
+                        Command="{Binding ResetRequestFiltersCommand}" Visibility="{Binding HasRequestFilters, Converter={StaticResource BoolToVisibility}}" />
+            </WrapPanel>
+        </DockPanel>
+        <DataGrid x:Name="Ledger" PreviewMouseLeftButtonDown="Ledger_PreviewMouseLeftButtonDown" PreviewKeyDown="Ledger_PreviewKeyDown" Grid.Row="2" ItemsSource="{Binding Source={StaticResource RequestLedger}}"
                   AutoGenerateColumns="False" IsReadOnly="True" CanUserResizeColumns="False" CanUserReorderColumns="False"
                   CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False"
                   SelectionUnit="FullRow" SelectionMode="Single" HeadersVisibility="Column"
@@ -126,7 +205,10 @@
                                         </DataTrigger>
                                     </Style.Triggers></Style></Path.Style>
                                 </Path>
-                                <TextBlock Text="{Binding TimeAndSession}" Style="{StaticResource LedgerValue}" ToolTip="{Binding TimeAndSession}" />
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Time}" Style="{StaticResource LedgerValue}" />
+                                    <TextBlock Text="{Binding Session}" TextTrimming="CharacterEllipsis" Style="{StaticResource LedgerLabel}" />
+                                </StackPanel>
                             </DockPanel>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
@@ -152,10 +234,17 @@
                         <DataTemplate><TextBlock Text="{Binding Output}" Style="{StaticResource LedgerValue}" /></DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTemplateColumn x:Name="CacheColumn" Width="*" MinWidth="68">
+                <DataGridTemplateColumn x:Name="CacheColumn" Width="1.8*" MinWidth="95">
                     <DataGridTemplateColumn.Header><TextBlock Text="{DynamicResource LocReqCacheRate}" Focusable="True" ui:MetricHint.Text="{DynamicResource LocReqCacheHelp}" Style="{StaticResource LedgerLabel}" /></DataGridTemplateColumn.Header>
                     <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate><TextBlock Text="{Binding CacheRate}" Style="{StaticResource LedgerValue}" /></DataTemplate>
+                        <DataTemplate>
+                            <DockPanel>
+                                <TextBlock Text="{Binding CacheRate}" Style="{StaticResource LedgerValue}" />
+                                <ProgressBar Style="{StaticResource FlatProgressBar}" Height="6" Margin="6,0,0,0" Maximum="100"
+                                             Visibility="{Binding HasCacheRate, Converter={StaticResource BoolToVisibility}}"
+                                             Foreground="{DynamicResource GreenBrush}" Value="{Binding CachePercent, Mode=OneWay}" />
+                            </DockPanel>
+                        </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
                 <DataGridTemplateColumn x:Name="WaitColumn" Width="*" MinWidth="75">
@@ -190,6 +279,8 @@
                             CornerRadius="6" Padding="12,8" HorizontalAlignment="Left"
                             Width="{Binding LedgerBodyWidth, RelativeSource={RelativeSource AncestorType=UserControl}}">
                         <StackPanel>
+                            <TextBlock Text="{Binding Session}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,4"
+                                       Visibility="{Binding HasTitle, Converter={StaticResource BoolToVisibility}}" />
                             <WrapPanel Visibility="{Binding IsCompact, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
                                 <StackPanel Orientation="Horizontal" Margin="0,2,16,2">
                                     <TextBlock Text="{DynamicResource LocReqInput}" Style="{StaticResource LedgerLabel}" Margin="0,0,5,0" />
@@ -243,8 +334,12 @@
                                     <TextBlock Text="{DynamicResource LocReqTurnOutput}" Style="{StaticResource LedgerLabel}" Margin="0,0,5,0" />
                                     <TextBlock Text="{Binding TurnOutput}" Style="{StaticResource LedgerValue}" />
                                 </StackPanel>
+                                <TextBlock Text="{DynamicResource LocReqTotal}" Style="{StaticResource LedgerLabel}" Margin="0,2,5,2" />
+                                <TextBlock Text="{Binding Total}" Style="{StaticResource LedgerValue}" Margin="0,2,16,2" />
                                 <TextBlock Text="{DynamicResource LocReqReasoning}" Style="{StaticResource LedgerLabel}" Margin="0,2,5,2" />
                                 <TextBlock Text="{Binding Reasoning}" Style="{StaticResource LedgerValue}" Margin="0,2,16,2" />
+                                <TextBlock Text="{Binding TimingStatus}" Style="{StaticResource LedgerLabel}" Margin="0,2,12,2" ui:MetricHint.Text="{Binding SourceHelp}" />
+                                <Button Style="{StaticResource TextLink}" MinHeight="22" Content="{DynamicResource LocReqPrice}" ui:MetricHint.Text="{Binding PriceFormula}" />
                             </WrapPanel>
                         </StackPanel>
                     </Border>

@@ -40,6 +40,10 @@
 
         <!-- 可变语义色板：ThemeManager 只更新这些共享画刷，所有页面同步切换主题。 -->
         <SolidColorBrush x:Key="InkBrush" Color="{StaticResource InkColor}" po:Freeze="False" />
+        <SolidColorBrush x:Key="QuotaSafeBrush" Color="#14755B" />
+        <SolidColorBrush x:Key="QuotaWarningBrush" Color="#87520A" />
+        <SolidColorBrush x:Key="QuotaCriticalBrush" Color="#B42318" />
+        <SolidColorBrush x:Key="QuotaTrackBrush" Color="#DCE2EC" />
         <SolidColorBrush x:Key="MutedBrush" Color="{StaticResource MutedColor}" po:Freeze="False" />
         <SolidColorBrush x:Key="IndigoBrush" Color="{StaticResource IndigoColor}" po:Freeze="False" />
         <SolidColorBrush x:Key="BlueBrush" Color="{StaticResource BlueColor}" po:Freeze="False" />
@@ -449,7 +453,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Root" Background="{TemplateBinding Background}" CornerRadius="9">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">

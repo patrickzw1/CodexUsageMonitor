@@ -38,6 +38,9 @@ public sealed record DailyUsageRowViewModel(
     public ICommand? OpenRequests { get; init; }
 }
 
-public sealed record AnalysisModelRow(string Model, string Tokens, string Share, ICommand OpenRequests);
+public sealed record TokenPart(string Text, long Count, string Color)
+{
+    public System.Windows.GridLength Width => new(Count, System.Windows.GridUnitType.Star);
+}
 
 public sealed record HistoryTrendData(DateOnly Start, DateOnly End, IReadOnlyList<DailyUsagePoint> Days);

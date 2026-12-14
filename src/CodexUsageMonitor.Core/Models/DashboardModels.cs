@@ -73,6 +73,7 @@ public sealed record AppServerSnapshot(
 {
     public AppServerCompleteness Completeness { get; init; } = AppServerCompleteness.None;
     public bool HasDailyUsageResponse { get; init; }
+    public bool HasInvalidDailyRows { get; init; }
     public int SuccessfulMethodCount { get; init; }
     public bool ProcessFailure { get; init; }
 }
@@ -131,11 +132,49 @@ public sealed record RequestFilter(
     DateOnly? StartDate = null,
     DateOnly? EndDate = null,
     string? SessionCode = null,
-    string? Model = null);
+    string? Model = null)
+{
+    public bool Ascending { get; init; }
+}
 
 public sealed record RequestCursor(DateTimeOffset TimestampUtc, string EventKey);
 public sealed record RequestUsageRow(TokenUsageEvent Usage, TokenPrice? Price, decimal? EstimatedCostUsd);
-public sealed record RequestPage(IReadOnlyList<RequestUsageRow> Rows, RequestCursor? NextCursor);
+public sealed record RequestPage(IReadOnlyList<RequestUsageRow> Rows, RequestCursor? NextCursor)
+{
+    public RequestTotals? Totals { get; init; }
+}
+
+public sealed record RequestTotals(long Count, long? Output, long KnownOutputCount, double? CacheRate,
+    decimal? Cost, long PricedCount)
+{
+    internal static RequestTotals Sum(IEnumerable<(RequestUsageRow Row, long Count)> groups)
+    {
+        long count = 0, known = 0, output = 0, input = 0, cached = 0, priced = 0;
+        decimal cost = 0;
+        foreach (var (row, size) in groups)
+        {
+            var usage = row.Usage;
+            count += size;
+            if (usage.HasOutputTokens)
+            {
+                output += usage.OutputTokens;
+                known += size;
+            }
+            if (usage.CacheHitPercent.HasValue)
+            {
+                input += usage.InputTokens;
+                cached += usage.CachedInputTokens;
+            }
+            if (row.EstimatedCostUsd is { } amount)
+            {
+                cost += amount;
+                priced += size;
+            }
+        }
+        return new(count, known > 0 ? output : null, known, input > 0 ? 100d * cached / input : null,
+            priced > 0 ? cost : null, priced);
+    }
+}
 public sealed record RequestFilterOptions(IReadOnlyList<string> SessionCodes, IReadOnlyList<string> Models, bool HasUnlinked);
 
 public sealed record TokenPrice(
@@ -213,6 +252,7 @@ public sealed record UsageAggregation(
     decimal? EstimatedCacheSavingsUsd,
     double CacheHitPercent)
 {
+    public TokenComposition? ClassifiedComposition { get; init; }
     public long PricedTokens => Services.UsageCalculator.SaturatingSum(Models.Select(model => model.PricedTokens));
     public decimal? EstimatedCostWithoutCachingUsd { get; init; }
     internal bool IncompleteCacheDetails { get; init; }
@@ -284,6 +324,7 @@ public sealed record DashboardPartitionFreshness(
     public DateTimeOffset? GeneralWeeklyQuotaUpdatedAt { get; init; }
     public bool IsGeneralWeeklyQuotaStale { get; init; }
     public bool HasCurrentDailyUsageResponse { get; init; }
+    public bool HasInvalidDailyRows { get; init; }
 
     public static DashboardPartitionFreshness Empty { get; } = new(
         null, false, null, false, null, false, null, false, null, false);

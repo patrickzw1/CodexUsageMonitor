@@ -460,12 +460,8 @@ public sealed class UsageHistoryRepository(string databasePath)
         output_tokens, reasoning_tokens, total_tokens, session_number, observation_kind, reported_fields, turn_summary_json
         """;
 
-    internal async Task<IReadOnlyList<TokenUsageEvent>> QueryRequestEventsAsync(
-        DateTimeOffset? fromUtc, DateTimeOffset? untilUtc, string? sessionCode, string? model,
-        RequestCursor? cursor, int limit, CancellationToken cancellationToken)
+    private static List<string> RequestPredicates(SqliteCommand command, DateTimeOffset? fromUtc, DateTimeOffset? untilUtc)
     {
-        await using var connection = await OpenAsync(cancellationToken);
-        using var command = connection.CreateCommand();
         var predicates = new List<string> { CanonicalEvent };
         if (fromUtc.HasValue)
         {
@@ -477,6 +473,20 @@ public sealed class UsageHistoryRepository(string databasePath)
             predicates.Add("timestamp_utc < $until");
             command.Parameters.AddWithValue("$until", untilUtc.Value.ToUniversalTime().ToString("O"));
         }
+        return predicates;
+    }
+
+    internal async Task<RequestPage> QueryRequestEventsAsync(DateTimeOffset? fromUtc, DateTimeOffset? untilUtc,
+        RequestFilter filter, RequestCursor? cursor, int pageSize, IReadOnlyDictionary<string, TokenPrice> prices,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        using var transaction = connection.BeginTransaction(deferred: true);
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        var predicates = RequestPredicates(command, fromUtc, untilUtc);
+        var sessionCode = filter.SessionCode;
+        var model = filter.Model;
         if (model is not null)
         {
             predicates.Add("model = $model");
@@ -490,51 +500,90 @@ public sealed class UsageHistoryRepository(string databasePath)
         {
             if (!sessionCode.StartsWith("S-", StringComparison.Ordinal)
                 || !long.TryParse(sessionCode.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out var number))
-                return [];
+                return new([], null) { Totals = RequestTotals.Sum([]) };
             predicates.Add("session_number = $session");
             command.Parameters.AddWithValue("$session", number);
         }
-        if (cursor is not null)
+        var where = string.Join(" AND ", predicates);
+        // Aggregate before applying the cursor. Group only rows with identical pricing eligibility.
+        RequestTotals? totals = null;
+        if (cursor is null)
         {
-            predicates.Add("(timestamp_utc, event_key) < ($time, $key)");
+            command.CommandText = $"""
+                SELECT model, COALESCE(reported_fields,
+                    (input_tokens > 0) + 2*(cached_input_tokens > 0) + 4*(output_tokens > 0)) AS flags,
+                    SUM(input_tokens), SUM(cached_input_tokens), SUM(output_tokens), COUNT(*)
+                FROM usage_events e WHERE {where}
+                GROUP BY model, flags, (input_tokens = 0)
+                """;
+            var groups = new List<(RequestUsageRow, long)>();
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var item = new TokenUsageEvent("", "", default, reader.GetString(0), reader.GetInt64(2),
+                    reader.GetInt64(3), reader.GetInt64(4), 0, 0) { ReportedFields = (UsageFields)reader.GetInt32(1) };
+                groups.Add((UsageCalculator.PriceRequest(item, prices), reader.GetInt64(5)));
+            }
+            totals = RequestTotals.Sum(groups);
+        }
+        else
+        {
+            where += filter.Ascending ? " AND (timestamp_utc, event_key) > ($time, $key)"
+                                     : " AND (timestamp_utc, event_key) < ($time, $key)";
             command.Parameters.AddWithValue("$time", cursor.TimestampUtc.ToUniversalTime().ToString("O"));
             command.Parameters.AddWithValue("$key", cursor.EventKey);
         }
+        var order = filter.Ascending ? "ASC" : "DESC";
         command.CommandText = $"""
-            SELECT {EventColumns} FROM usage_events e WHERE {string.Join(" AND ", predicates)}
-            ORDER BY timestamp_utc DESC, event_key DESC LIMIT $limit
+            SELECT {EventColumns} FROM usage_events e WHERE {where}
+            ORDER BY timestamp_utc {order}, event_key {order} LIMIT $limit
             """;
-        command.Parameters.AddWithValue("$limit", limit);
-        return await ReadEventsAsync(command, cancellationToken);
+        command.Parameters.AddWithValue("$limit", pageSize + 1);
+        var events = await ReadEventsAsync(command, cancellationToken);
+        var rows = events.Take(pageSize).Select(item => UsageCalculator.PriceRequest(item, prices)).ToArray();
+        var next = events.Count > pageSize ? new RequestCursor(rows[^1].Usage.TimestampUtc, rows[^1].Usage.EventKey) : null;
+        return new(rows, next) { Totals = totals };
     }
 
-    internal async Task<RequestFilterOptions> GetRequestFilterOptionsAsync(CancellationToken cancellationToken)
+    internal async Task<RequestFilterOptions> GetRequestFilterOptionsAsync(DateTimeOffset? fromUtc,
+        DateTimeOffset? untilUtc, string? model, CancellationToken cancellationToken)
     {
         await using var connection = await OpenAsync(cancellationToken);
         using var command = connection.CreateCommand();
+        var predicates = RequestPredicates(command, fromUtc, untilUtc);
         command.CommandText = $"""
-            SELECT 0 AS kind, session_number AS value FROM usage_sessions AS s
-                WHERE EXISTS(SELECT 1 FROM usage_events e WHERE e.session_number = s.session_number AND {CanonicalEvent})
-            UNION ALL SELECT 1, m.model FROM (SELECT DISTINCT model FROM usage_events) AS m
-                WHERE EXISTS(SELECT 1 FROM usage_events e WHERE e.model = m.model AND {CanonicalEvent})
-            UNION ALL SELECT 2, 0 WHERE EXISTS(SELECT 1 FROM usage_events e WHERE session_number IS NULL AND {CanonicalEvent})
-            ORDER BY kind, value;
+            SELECT DISTINCT session_number, model FROM usage_events e
+            WHERE {string.Join(" AND ", predicates)} ORDER BY session_number, model
             """;
-        var sessions = new List<string>();
-        var models = new List<string>();
+        var sessions = new HashSet<long>();
+        var models = new SortedSet<string>(StringComparer.Ordinal);
         var hasUnlinked = false;
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            switch (reader.GetInt32(0))
-            {
-                case 0: sessions.Add(SessionCode(reader.GetInt64(1))); break;
-                case 1: models.Add(reader.GetString(1)); break;
-                case 2: hasUnlinked = true; break;
-            }
+            var rowModel = reader.GetString(1);
+            models.Add(rowModel);
+            if (model is not null && rowModel != model) continue;
+            if (reader.IsDBNull(0)) hasUnlinked = true;
+            else sessions.Add(reader.GetInt64(0));
         }
-        return new(sessions, models, hasUnlinked);
+        return new(sessions.Order().Select(SessionCode).ToArray(), models.ToArray(), hasUnlinked);
+    }
+
+    internal async Task<IReadOnlyDictionary<string, string>> MapSessionNamesAsync(
+        IReadOnlyDictionary<string, string> names, CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<string, string>();
+        if (names.Count == 0) return result;
+        await using var connection = await OpenAsync(cancellationToken);
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT session_number, session_hash FROM usage_sessions";
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+            if (names.TryGetValue(reader.GetString(1), out var name)) result[SessionCode(reader.GetInt64(0))] = name;
+        return result;
     }
 
     private static string SessionCode(long number) => "S-" + number.ToString("D2", CultureInfo.InvariantCulture);

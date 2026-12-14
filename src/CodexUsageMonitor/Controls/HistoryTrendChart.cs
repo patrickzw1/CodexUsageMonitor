@@ -78,18 +78,20 @@ public sealed class HistoryTrendChart : Control
         var gridLeft = 32d;
         var span = Data.End.DayNumber - Data.Start.DayNumber;
         var highest = Math.Max(1d, _days.Max(day => (double)day.Tokens));
-        var stepOrder = Math.Pow(10, Math.Floor(Math.Log10(highest / 3)));
-        var maximum = 3 * Math.Ceiling(highest / (3 * stepOrder)) * stepOrder;
+        const int intervals = 4;
+        var stepOrder = Math.Pow(10, Math.Floor(Math.Log10(highest / intervals)));
+        var step = highest / (intervals * stepOrder);
+        var maximum = intervals * stepOrder * (step <= 1 ? 1 : step <= 2 ? 2 : step <= 2.5 ? 2.5 : step <= 5 ? 5 : 10);
         _points = _days.Select(day => new Point(
             span == 0 ? plot.Left + plot.Width / 2 : plot.Left + (day.Date.DayNumber - Data.Start.DayNumber) / (double)span * plot.Width,
             plot.Bottom - day.Tokens / maximum * plot.Height)).ToArray();
 
         var allDateTicks = span is > 0 and <= 7 && plot.Width / span >= 35;
-        for (var tick = 0; tick <= 3; tick++)
+        for (var tick = 0; tick <= intervals; tick++)
         {
-            var y = plot.Bottom - plot.Height * tick / 3;
-            dc.DrawLine(new Pen(GridBrush, 1), new Point(gridLeft, y), new Point(plot.Right, y));
-            var label = Text(AxisValue(maximum * tick / 3), Foreground);
+            var y = plot.Bottom - plot.Height * tick / intervals;
+            dc.DrawLine(new Pen(GridBrush, 1) { DashStyle = tick == 0 ? DashStyles.Solid : DashStyles.Dash }, new Point(gridLeft, y), new Point(plot.Right, y));
+            var label = Text(AxisValue(maximum * tick / intervals), Foreground);
             dc.DrawText(label, new Point(Math.Max(0, gridLeft - label.Width - 6), y - label.Height / 2));
         }
         if (allDateTicks)
@@ -135,9 +137,10 @@ public sealed class HistoryTrendChart : Control
                     for (var index = first; index <= last; index++) context.LineTo(_points[index], true, false);
                     context.LineTo(new Point(_points[last].X, plot.Bottom), true, false);
                 }
-                dc.PushOpacity(0.04);
-                dc.DrawGeometry(LineBrush, null, area);
-                dc.Pop();
+                var color = (LineBrush as SolidColorBrush)?.Color ?? System.Windows.Media.Colors.Transparent;
+                var fill = new LinearGradientBrush(System.Windows.Media.Color.FromArgb(62, color.R, color.G, color.B),
+                    System.Windows.Media.Color.FromArgb(3, color.R, color.G, color.B), 90);
+                dc.DrawGeometry(fill, null, area);
                 var line = new StreamGeometry();
                 using (var context = line.Open())
                 {
@@ -157,7 +160,7 @@ public sealed class HistoryTrendChart : Control
         {
             for (var i = 0; i < _days.Length; i++)
             {
-                if (_days[i].Tokens != 0 && i != _days.Length - 1) continue;
+                if (_days[i].Tokens != 0 && _days[i].Tokens != highest) continue;
                 var label = Text(AxisValue(_days[i].Tokens), Foreground);
                 dc.DrawText(label, new Point(Math.Clamp(_points[i].X - label.Width / 2, 0, Math.Max(0, ActualWidth - label.Width)), _points[i].Y - label.Height - 5));
             }
@@ -171,7 +174,7 @@ public sealed class HistoryTrendChart : Control
 
         void DrawDate(DateOnly date, double x)
         {
-            var format = Data.Start.Year == Data.End.Year ? "M/d" : "yyyy-MM-dd";
+            var format = Data.Start.Year == Data.End.Year ? "MM/dd" : "yyyy-MM-dd";
             var label = Text(date.ToString(format, Culture), Foreground);
             dc.DrawText(label, new Point(Math.Clamp(x - label.Width / 2, 0, Math.Max(0, ActualWidth - label.Width)), plot.Bottom + 10));
         }

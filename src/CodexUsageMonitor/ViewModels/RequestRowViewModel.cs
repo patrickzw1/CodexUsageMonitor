@@ -4,14 +4,24 @@ using CodexUsageMonitor.Core.Models;
 
 namespace CodexUsageMonitor.ViewModels;
 
-public sealed class RequestRowViewModel(RequestUsageRow row, bool english)
+public sealed class RequestRowViewModel(RequestUsageRow row, bool english, string? title = null)
 {
     private TokenUsageEvent Usage => row.Usage;
     private DateTimeOffset LocalTime => Usage.TimestampUtc.ToLocalTime();
     public string Day => LocalTime.ToString(english ? "MMM d, yyyy" : "yyyy年M月d日",
         CultureInfo.GetCultureInfo(english ? "en-US" : "zh-CN"));
     public string Time => LocalTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
-    public string Session => Usage.SessionCode ?? (english ? "Unlinked" : "未关联");
+    public string Session => Usage.SessionCode is { } code
+        ? title is null ? code : $"{code} · {title}" : english ? "Unlinked" : "未关联";
+    public bool HasTitle => title is not null;
+    public double CachePercent => Usage.CacheHitPercent ?? 0;
+    public bool HasCacheRate => Usage.CacheHitPercent.HasValue;
+    public string Total => Count(Usage.TotalTokens);
+    public string TimingStatus => HasTurn && Usage.TurnOutputTokensPerSecond.HasValue ? string.Empty
+        : !Usage.HasInputTokens && !Usage.HasOutputTokens ? (english ? "Total only" : "仅总量")
+        : SourceLabel.Length > 0 ? SourceLabel
+        : HasTurn ? (english ? "Incomplete timing" : "计时不完整")
+        : english ? "No turn timing" : "无整轮计时";
     public string TimeAndSession => Time + " · " + Session;
     public string Model => Usage.Model == "unknown" ? (english ? "Unknown model" : "未知模型") : Usage.Model;
     public string Input => Usage.HasInputTokens ? Count(Usage.InputTokens) : "—";
@@ -41,6 +51,11 @@ public sealed class RequestRowViewModel(RequestUsageRow row, bool english)
             + (english ? "Cached input " : "缓存输入 ") + UnitPrice(price.CachedInputPerMillion) + Environment.NewLine
             + (english ? "Output " : "输出 ") + UnitPrice(price.OutputPerMillion)
         : english ? "No published price for this model." : "暂无该模型的公开单价。";
+
+    public string PriceFormula => PriceHelp + (row.EstimatedCostUsd.HasValue
+        ? Environment.NewLine + (english ? "Uncached input × input rate + cached × cache rate + output × output rate, divided by 1M."
+            : "（未缓存输入 × 输入单价 + 缓存 × 缓存单价 + 输出 × 输出单价）÷ 100 万")
+        : row.Price is not null ? Environment.NewLine + (english ? "Incomplete breakdown" : "缺少用量分项") : "");
 
     public string SourceLabel => Usage.ObservationKind switch
     {

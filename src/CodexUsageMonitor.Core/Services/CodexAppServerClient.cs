@@ -45,6 +45,107 @@ public sealed class CodexAppServerClient : ICodexAppServerClient
         _snapshotTimeout = snapshotTimeout;
     }
 
+    private async Task InitializeAsync(IAppServerProcess process, BoundedTextLineReader stdout, CancellationToken token)
+    {
+        await WriteAsync(process, new
+        {
+            id = 1,
+            method = "initialize",
+            @params = new
+            {
+                clientInfo = new { name = "codex-usage-monitor", title = "Codex Usage Monitor", version = ClientVersion },
+                capabilities = (object?)null
+            }
+        }, token);
+        await ReadResultAsync(process, stdout, 1, token);
+        await WriteAsync(process, new { method = "initialized", @params = (object?)null }, token);
+    }
+
+    private static async Task StopAsync(IAppServerProcess process, CancellationTokenSource stderrCancellation, Task<string>? stderrTask)
+    {
+        TryStop(process);
+        using var exitTimeout = new CancellationTokenSource(ExitWaitTimeout);
+        try
+        {
+            await process.WaitForExitAsync(exitTimeout.Token);
+        }
+        catch
+        {
+            // 终止后的短等待不能拖住应用退出。
+        }
+
+        stderrCancellation.Cancel();
+        if (stderrTask is not null)
+        {
+            try
+            {
+                _ = await stderrTask.WaitAsync(StderrWaitTimeout);
+            }
+            catch
+            {
+                // stderr 读取超时后放弃，缓冲区始终有大小上限。
+            }
+        }
+
+        process.Dispose();
+    }
+
+    // This separate, opt-in operation never enters the snapshot, cache, or diagnostic paths.
+    public async Task<IReadOnlyDictionary<string, string>> ReadThreadNamesAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var names = new Dictionary<string, string>();
+        if (_locator.Locate() is not { } executable) return names;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(_requestTimeout);
+        using var stderrCancellation = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+        var process = _processFactory.Start(executable);
+        Task<string>? stderr = null;
+        try
+        {
+            stderr = ReadBoundedTextAsync(process.StandardError, MaxStderrChars, stderrCancellation.Token);
+            var stdout = new BoundedTextLineReader(process.StandardOutput, MaxStdoutFrameChars);
+            await InitializeAsync(process, stdout, deadline.Token);
+            var requestId = 1;
+            foreach (var archived in new[] { false, true })
+            {
+                string? cursor = null;
+                for (var page = 0; page < 20; page++)
+                {
+                    deadline.Token.ThrowIfCancellationRequested();
+                    await WriteAsync(process, new
+                    {
+                        id = ++requestId,
+                        method = "thread/list",
+                        @params = new { limit = 50, archived, cursor, useStateDbOnly = true, currentAccountOnly = true }
+                    }, deadline.Token);
+                    var result = await ReadResultAsync(process, stdout, requestId, deadline.Token);
+                    foreach (var thread in result.GetProperty("data").EnumerateArray())
+                    {
+                        if (!thread.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String ||
+                            !thread.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String ||
+                            RolloutParser.SessionHash(id.GetString()) is not { } hash) continue;
+                        var title = name.GetString()!.Trim().ReplaceLineEndings(" ");
+                        if (title.Length > 0) names.TryAdd(hash, title);
+                    }
+                    if (!result.TryGetProperty("nextCursor", out var next) || next.ValueKind != JsonValueKind.String ||
+                        string.IsNullOrEmpty(next.GetString()) || cursor == next.GetString()) break;
+                    cursor = next.GetString();
+                }
+            }
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Keep any titles already found. Older servers may not support this operation.
+        }
+        finally
+        {
+            await StopAsync(process, stderrCancellation, stderr);
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        return names;
+    }
+
     public async Task<AppServerSnapshot> ReadSnapshotAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -75,6 +176,7 @@ public sealed class CodexAppServerClient : ICodexAppServerClient
         var usageSummaryComplete = false;
         var hasDailyUsageResponse = false;
         var dailyUsageComplete = false;
+        var hasInvalidDailyRows = false;
         var successfulMethodCount = 0;
         var initialized = false;
 
@@ -84,18 +186,7 @@ public sealed class CodexAppServerClient : ICodexAppServerClient
             stderrTask = ReadBoundedTextAsync(process.StandardError, MaxStderrChars, stderrCancellation.Token);
             var stdout = new BoundedTextLineReader(process.StandardOutput, MaxStdoutFrameChars);
 
-            await WriteAsync(process, new
-            {
-                id = 1,
-                method = "initialize",
-                @params = new
-                {
-                    clientInfo = new { name = "codex-usage-monitor", title = "Codex Usage Monitor", version = ClientVersion },
-                    capabilities = (object?)null
-                }
-            }, deadline.Token);
-            await ReadResultAsync(process, stdout, 1, deadline.Token);
-            await WriteAsync(process, new { method = "initialized", @params = (object?)null }, deadline.Token);
+            await InitializeAsync(process, stdout, deadline.Token);
             initialized = true;
 
             try
@@ -167,6 +258,7 @@ public sealed class CodexAppServerClient : ICodexAppServerClient
                 usageSummaryComplete = usageResult.SummaryComplete;
                 hasDailyUsageResponse = usageResult.DailyUsageRecognized;
                 dailyUsageComplete = usageResult.DailyUsageComplete;
+                hasInvalidDailyRows = usageResult.HasInvalidDailyRows;
                 successfulMethodCount++;
             }
             catch (OperationCanceledException) when (deadline.IsCancellationRequested)
@@ -194,31 +286,7 @@ public sealed class CodexAppServerClient : ICodexAppServerClient
         {
             if (process is not null)
             {
-                TryStop(process);
-                using var exitTimeout = new CancellationTokenSource(ExitWaitTimeout);
-                try
-                {
-                    await process.WaitForExitAsync(exitTimeout.Token);
-                }
-                catch
-                {
-                    // 终止后的短等待不能拖住应用退出。
-                }
-
-                stderrCancellation.Cancel();
-                if (stderrTask is not null)
-                {
-                    try
-                    {
-                        _ = await stderrTask.WaitAsync(StderrWaitTimeout);
-                    }
-                    catch
-                    {
-                        // stderr 读取超时后放弃，缓冲区始终有大小上限。
-                    }
-                }
-
-                process.Dispose();
+                await StopAsync(process, stderrCancellation, stderrTask);
             }
         }
 
@@ -239,6 +307,7 @@ public sealed class CodexAppServerClient : ICodexAppServerClient
                 usageSummaryComplete,
                 dailyUsageComplete),
             HasDailyUsageResponse = hasDailyUsageResponse,
+            HasInvalidDailyRows = hasInvalidDailyRows,
             SuccessfulMethodCount = successfulMethodCount,
             ProcessFailure = !initialized
         };

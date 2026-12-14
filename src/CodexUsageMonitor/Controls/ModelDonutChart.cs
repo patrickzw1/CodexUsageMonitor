@@ -4,7 +4,6 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using CodexUsageMonitor.ViewModels;
-using Application = System.Windows.Application;
 using Brush = System.Windows.Media.Brush;
 using Color = System.Windows.Media.Color;
 using ColorConverter = System.Windows.Media.ColorConverter;
@@ -36,6 +35,11 @@ public sealed class ModelDonutChart : FrameworkElement
         typeof(ModelDonutChart),
         new FrameworkPropertyMetadata(new SolidColorBrush(Color.FromArgb(28, 15, 23, 42)), FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty CaptionProperty = DependencyProperty.Register(
+        nameof(Caption), typeof(string), typeof(ModelDonutChart),
+        new FrameworkPropertyMetadata("TOKENS", FrameworkPropertyMetadataOptions.AffectsRender));
+    public string Caption { get => (string)GetValue(CaptionProperty); set => SetValue(CaptionProperty, value); }
+
     private INotifyCollectionChanged? _observableSource;
 
     public IEnumerable? ItemsSource
@@ -62,7 +66,7 @@ public sealed class ModelDonutChart : FrameworkElement
         var rows = ItemsSource?.Cast<object>().OfType<ModelUsageRowViewModel>().ToArray()
                    ?? Array.Empty<ModelUsageRowViewModel>();
         var size = Math.Min(ActualWidth, ActualHeight);
-        var thickness = Math.Max(20, size * 0.13);
+        var thickness = size < 175 ? Math.Max(9, size * .078) : Math.Max(20, size * 0.13);
         var radius = Math.Max(1, size / 2 - thickness / 2 - 2);
         var center = new Point(ActualWidth / 2, ActualHeight / 2);
         drawingContext.DrawEllipse(
@@ -82,7 +86,7 @@ public sealed class ModelDonutChart : FrameworkElement
         }
 
         var typeface = new Typeface(
-            (FontFamily)Application.Current.Resources["UiFont"],
+            (FontFamily)FindResource("UiFont"),
             FontStyles.Normal,
             FontWeights.SemiBold,
             FontStretches.Normal);
@@ -92,17 +96,18 @@ public sealed class ModelDonutChart : FrameworkElement
             FlowDirection.LeftToRight,
             typeface,
             Math.Max(19, size * 0.13),
-            (Brush)Application.Current.Resources["InkBrush"],
+            (Brush)FindResource("InkBrush"),
             VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        if (total.Width > size * .72) total.SetFontSize(Math.Max(10, size * .72 * Math.Max(19, size * .13) / total.Width));
         drawingContext.DrawText(total, new Point(center.X - total.Width / 2, center.Y - total.Height / 2 - 4));
 
         var caption = new FormattedText(
-            "TOKENS",
+            Caption,
             CultureInfo.InvariantCulture,
             FlowDirection.LeftToRight,
             typeface,
-            Math.Max(8, size * 0.045),
-            (Brush)Application.Current.Resources["MutedBrush"],
+            Math.Max(11, size * 0.045),
+            (Brush)FindResource("MutedBrush"),
             VisualTreeHelper.GetDpi(this).PixelsPerDip);
         drawingContext.DrawText(caption, new Point(center.X - caption.Width / 2, center.Y + total.Height / 2 - 1));
     }
@@ -122,7 +127,7 @@ public sealed class ModelDonutChart : FrameworkElement
         }
 
         var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
-        var pen = new Pen(brush, thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        var pen = new Pen(brush, thickness);
         if (sweepAngle >= 359.9)
         {
             drawingContext.DrawEllipse(null, pen, center, radius, radius);

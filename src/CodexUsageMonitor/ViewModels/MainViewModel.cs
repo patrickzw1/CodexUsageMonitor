@@ -106,6 +106,7 @@ public sealed partial class MainViewModel : ObservableObject
     private IReadOnlyList<ResetHistoryItem> _resetHistoryItems = [];
     private string? _selectedResetHistoryMonth;
     private bool _isResetHistoryExpanded;
+    private bool _isOfficialDaysExpanded;
     private bool _hasResetCreditRows;
     private string _resetCreditEmptyText = "尚未同步重置卡明细";
     private string _officialRangeTokens = "—";
@@ -199,6 +200,7 @@ public sealed partial class MainViewModel : ObservableObject
         ShowHistoryCommand = new RelayCommand(() =>
         {
             _hasOpenedAnalysis = true;
+            AnalysisDetailsVisible = false;
             CurrentPage = "history";
         });
         SelectTodayCommand = new RelayCommand(() => SelectModelRange("today"));
@@ -267,7 +269,16 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<ResetCreditRowViewModel> ResetCredits { get; } = [];
     public ObservableCollection<ResetHistoryRowViewModel> ResetHistory { get; } = [];
     public ObservableCollection<string> ResetHistoryMonths { get; } = [];
-    public bool IsResetHistoryExpanded { get => _isResetHistoryExpanded; set => SetProperty(ref _isResetHistoryExpanded, value); }
+    public bool IsResetHistoryExpanded
+    {
+        get => _isResetHistoryExpanded;
+        set { if (SetProperty(ref _isResetHistoryExpanded, value) && value) IsOfficialDaysExpanded = false; }
+    }
+    public bool IsOfficialDaysExpanded
+    {
+        get => _isOfficialDaysExpanded;
+        set { if (SetProperty(ref _isOfficialDaysExpanded, value) && value) IsResetHistoryExpanded = false; }
+    }
     public string? SelectedResetHistoryMonth
     {
         get => _selectedResetHistoryMonth;
@@ -325,6 +336,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _currentPage, value))
             {
+                if (!IsOverviewVisible) IsOfficialDaysExpanded = false;
                 OnPropertyChanged(nameof(IsOverviewVisible));
                 OnPropertyChanged(nameof(IsModelsVisible));
                 OnPropertyChanged(nameof(IsResetDetailsVisible));
@@ -333,6 +345,7 @@ public sealed partial class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(IsAnalysisSectionActive));
                 OnPropertyChanged(nameof(IsRequestsVisible));
                 if (IsRequestsVisible) EnsureRequestsLoaded();
+                else DismissRequestNames();
             }
         }
     }
@@ -355,6 +368,7 @@ public sealed partial class MainViewModel : ObservableObject
             HistoryRangeKey = "7d";
         }
         _hasOpenedAnalysis = true;
+        if (!IsModelsVisible) AnalysisDetailsVisible = false;
         CurrentPage = "history";
     }
     public bool IsTodaySelected => _selectedModelRange == "today";
@@ -409,6 +423,11 @@ public sealed partial class MainViewModel : ObservableObject
     public double ResetTimelinePercent { get => _resetTimelinePercent; private set => SetProperty(ref _resetTimelinePercent, value); }
     public string OfficialMonthTokens { get => _officialMonthTokens; private set => SetProperty(ref _officialMonthTokens, value); }
     public string OfficialTodayText { get; private set; } = "—";
+    public OverviewForecast Forecast { get; private set; } = new();
+    public IReadOnlyList<OverviewDay> MonthChart { get; private set; } = [];
+    public IEnumerable<OverviewDay> OfficialDaysNewestFirst => MonthChart.Reverse();
+    public string OfficialCoverage { get; private set; } = "";
+    public string NearestExpiryDate { get; private set; } = "—";
     public string OfficialReturnedText { get; private set; } = "—";
     public string OfficialMonthStatus { get => _officialMonthStatus; private set => SetProperty(ref _officialMonthStatus, value); }
     public string ResetDetailsStatus { get => _resetDetailsStatus; private set => SetProperty(ref _resetDetailsStatus, value); }
@@ -427,6 +446,9 @@ public sealed partial class MainViewModel : ObservableObject
     public bool HasResetExpiry { get => _hasResetExpiry; private set => SetProperty(ref _hasResetExpiry, value); }
     public string ResetNotificationStatus { get => _resetNotificationStatus; private set => SetProperty(ref _resetNotificationStatus, value); }
     public string ModelPricingStatus { get => _modelPricingStatus; private set => SetProperty(ref _modelPricingStatus, value); }
+    public bool IsHistoryToday => _historyMode == "today";
+    public bool IsHistoryWeek => _historyMode == "7d";
+    public bool IsHistoryThirty => _historyMode == "30d";
     public bool IsHistoryMonthMode => _historyMode == "month";
     public bool IsHistoryCustomMode => _historyMode == "custom";
     public int SelectedHistoryYear
@@ -714,6 +736,7 @@ public sealed partial class MainViewModel : ObservableObject
             _initializationCancellation?.Cancel();
             _updateCancellation.Cancel();
             _historyRangeCancellation?.Cancel();
+            DismissRequestNames();
             CancelRequestOperations();
             requestOperations = RequestOperationsTask;
             historyRangeQuery = _activeHistoryRangeQuery;
@@ -778,6 +801,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         _historyRangeCancellation?.Cancel();
+        DismissRequestNames();
         CancelRequestOperations();
         _updateCancellation.Cancel();
     }
@@ -1011,6 +1035,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async Task RefreshCoreAsync(bool forceAppServer, bool enforceCooldown, CancellationToken cancellationToken)
     {
+        DismissRequestNames();
         if (enforceCooldown && _lastRefreshCompletedAt is { } lastRefresh
             && DateTimeOffset.Now - lastRefresh < RefreshCooldown)
         {
@@ -1065,6 +1090,8 @@ public sealed partial class MainViewModel : ObservableObject
         SyncStatusBrush = string.IsNullOrWhiteSpace(snapshot.Warning) ? MediaBrushes.SeaGreen : MediaBrushes.DarkGoldenrod;
 
         var weekly = snapshot.Quota?.General?.Weekly;
+        Forecast = OverviewForecast.Create(snapshot, IsEnglish);
+        OnPropertyChanged(nameof(Forecast));
         WeeklyRemaining = weekly?.RemainingPercent ?? 0;
         WeeklyRemainingText = weekly?.RemainingPercent is { } weeklyRemaining
             ? $"{weeklyRemaining}%"
@@ -1138,6 +1165,10 @@ public sealed partial class MainViewModel : ObservableObject
             ? IsEnglish ? $"Expires {knownExpiry.ToLocalTime().ToString("MMM d", EnglishCulture)}" : $"{knownExpiry.ToLocalTime():M月d日}到期"
             : IsEnglish ? "Expiry unknown" : "到期日未知";
         OnPropertyChanged(nameof(ResetExpiryDateText));
+        NearestExpiryDate = nearest?.ExpiresAt is { } date
+            ? IsEnglish ? date.ToLocalTime().ToString("MMM d", EnglishCulture) : $"{date.ToLocalTime():M月d日}"
+            : "—";
+        OnPropertyChanged(nameof(NearestExpiryDate));
         ResetTimelinePercent = nearest?.ExpiresAt is { } timelineExpiry
             ? Math.Clamp((DateTimeOffset.Now - nearest.GrantedAt.ToLocalTime()).TotalSeconds
                          / Math.Max((timelineExpiry.ToLocalTime() - nearest.GrantedAt.ToLocalTime()).TotalSeconds, 1)
@@ -1393,7 +1424,38 @@ public sealed partial class MainViewModel : ObservableObject
         var month = GetOfficialDays(new DateOnly(today.Year, today.Month, 1), today.AddDays(1));
         OfficialMonthTokens = FormatOfficialTotal(month);
         OfficialMonthStatus = FormatOfficialUsageStatus(month);
-        OfficialTodayText = FormatOfficialTotal(month.Where(day => day.Date == today).ToArray());
+        var fresh = snapshot.Freshness;
+        var byDate = month.ToDictionary(day => day.Date);
+        var current = byDate.GetValueOrDefault(today);
+        string DateLabel(DateOnly date) => IsEnglish ? date.ToString("MMM d", EnglishCulture) : $"{date:M月d日}";
+        var missing = IsEnglish ? "Not returned" : "未返回";
+        var failed = IsEnglish ? "Fetch failed" : "获取失败";
+        OfficialTodayText = current is not null ? FormatOfficialTokens(current.Tokens)
+            : fresh.HasCurrentDailyUsageResponse ? missing : failed;
+        var status = new List<string>();
+        if (month.Length > 0)
+            status.Add(IsEnglish ? $"Through {DateLabel(month[0].Date)} · {month.Length} days"
+                : $"截至 {DateLabel(month[0].Date)} · 已返回 {month.Length} 天");
+        if (fresh.HasInvalidDailyRows) status.Add(IsEnglish ? "Partial update" : "部分数据异常");
+        if (current?.IsCached == true && !fresh.HasCurrentDailyUsageResponse) status.Add(failed);
+        var cached = month.Count(day => day.IsCached);
+        if (current?.IsCached == true)
+            status.Add((IsEnglish ? "Today cached" : "今日缓存") + (current.CapturedAt is { } time ? $" {time.ToLocalTime():HH:mm}" : ""));
+        else if (cached > 0)
+            status.Add(IsEnglish ? $"{cached} cached" : $"含 {cached} 天缓存");
+        if (status.Count == 0) status.Add(OfficialMonthStatus);
+        OfficialCoverage = string.Join(" · ", status);
+        MonthChart = Enumerable.Range(1, today.Day).Select(number =>
+        {
+            var date = new DateOnly(today.Year, today.Month, number);
+            var day = byDate.GetValueOrDefault(date);
+            var detail = day is null ? date == today ? OfficialTodayText : missing : $"{day.Tokens:N0} Token";
+            if (day?.IsCached == true) detail += IsEnglish ? " · cached" : " · 缓存";
+            return new OverviewDay(DateLabel(date), detail, day?.Tokens);
+        }).ToArray();
+        OnPropertyChanged(nameof(OfficialCoverage));
+        OnPropertyChanged(nameof(MonthChart));
+        OnPropertyChanged(nameof(OfficialDaysNewestFirst));
         OfficialReturnedText = IsEnglish ? $"{month.Length} days" : $"{month.Length} 天";
         OnPropertyChanged(nameof(OfficialTodayText));
         OnPropertyChanged(nameof(OfficialReturnedText));
@@ -1487,6 +1549,9 @@ public sealed partial class MainViewModel : ObservableObject
 
         _historyMode = mode;
         OnPropertyChanged(nameof(HistoryRangeKey));
+        OnPropertyChanged(nameof(IsHistoryToday));
+        OnPropertyChanged(nameof(IsHistoryWeek));
+        OnPropertyChanged(nameof(IsHistoryThirty));
         OnPropertyChanged(nameof(IsHistoryMonthMode));
         OnPropertyChanged(nameof(IsHistoryCustomMode));
         HistorySelectionChanged();
@@ -1657,7 +1722,9 @@ public sealed partial class MainViewModel : ObservableObject
         HistoryOfficialPeakDate = peakDay is null
             ? "—"
             : peakDay.Date.ToString(IsEnglish ? "MMM d, yyyy" : "yyyy年M月d日", IsEnglish ? EnglishCulture : ChineseCulture);
-        HistoryOfficialPeakTokens = peakDay is null ? "—" : FormatDisplayTokens(peakDay.Tokens);
+        HistoryOfficialPeakTokens = peakDay is null ? "—" : FormatOfficialTokens(peakDay.Tokens);
+        AnalysisPeakDay = peakDay?.Date.ToString("MM/dd", CultureInfo.InvariantCulture) ?? "";
+        OnPropertyChanged(nameof(AnalysisPeakDay));
         HistoryOfficialStatus = FormatOfficialUsageStatus(days);
         HasHistoryOfficialDays = days.Length > 0;
         DailyUsage.Clear();
@@ -1698,7 +1765,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private string FormatHistoryRangeSummary(DateOnly start, DateOnly end)
     {
-        if (IsQuickHistoryRange) return $"{start:M/d} – {end:M/d}";
+        if (IsQuickHistoryRange) return start == end ? $"{start:MM/dd}" : $"{start:MM/dd} – {end:MM/dd}";
         if (IsHistoryMonthMode)
         {
             return start.ToString(IsEnglish ? "MMMM yyyy" : "yyyy年M月", IsEnglish ? EnglishCulture : ChineseCulture);
@@ -1808,11 +1875,41 @@ public sealed partial class MainViewModel : ObservableObject
     public string AnalysisPricingCoverage { get; private set; } = "—";
     public string AnalysisLocalTokenText { get; private set; } = "—";
     public string AnalysisCacheHelp { get; private set; } = "—";
-    public ObservableCollection<AnalysisModelRow> AnalysisModels { get; } = [];
+    public string AnalysisPeakDay { get; private set; } = "";
+    public double AnalysisCacheValue => _historyLocalUsage?.ReportedCacheHitPercent ?? 0;
+    public string AnalysisRingTotal => _historyLocalUsage is { TotalTokens: > 0 } sample ? FormatOfficialTokens(sample.TotalTokens) : "—";
+    public ObservableCollection<ModelUsageRowViewModel> AnalysisModels { get; } = [];
+    public IReadOnlyList<TokenPart> AnalysisParts { get; private set; } = [];
+    private bool _detailsVisible;
+    public bool AnalysisDetailsVisible
+    {
+        get => _detailsVisible;
+        set => SetProperty(ref _detailsVisible, value);
+    }
+
+    private static readonly string[] AnalysisColors = ["#B6A6FA", "#9DDAB4", "#94CBEC", "#E8C17E", "#9095A8", "#DE9DC3", "#7AD6DD"];
+
+    private void BuildParts(UsageAggregation? usage)
+    {
+        if (usage is { TotalTokens: > 0 })
+        {
+            var mix = usage.ClassifiedComposition ?? usage.Composition;
+            long[] values = [mix.UncachedInputTokens, mix.CachedInputTokens, mix.VisibleOutputTokens, mix.ReasoningTokens];
+            var unknown = Math.Max(0, usage.TotalTokens - UsageCalculator.SaturatingSum(values));
+            var colors = new[] { 2, 0, 1, 3, 4 };
+            AnalysisParts = values.Append(unknown).Select((value, i) => new TokenPart(
+                $"{value:N0} · {100d * value / usage.TotalTokens:0.#}%", value, AnalysisColors[colors[i]])).ToArray();
+        }
+        else AnalysisParts = [];
+        OnPropertyChanged(nameof(AnalysisParts));
+        OnPropertyChanged(nameof(AnalysisRingTotal));
+        OnPropertyChanged(nameof(AnalysisCacheValue));
+    }
 
     private void ApplyAnalysisModels(UsageAggregation? usage)
     {
         AnalysisModels.Clear();
+        BuildParts(usage);
         AnalysisTodaySampleNote = string.Empty;
         AnalysisTodaySampleHelp = string.Empty;
         HasAnalysisLocalTotals = usage is { TotalTokens: > 0 };
@@ -1845,8 +1942,13 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 var share = 100d * model.TotalTokens / usage.TotalTokens;
                 var name = model.Model == "unknown" ? IsEnglish ? "Unknown model" : "未知模型" : model.Model;
-                AnalysisModels.Add(new(name, model.TotalTokens.ToString("N0"), $"{share:0.#}%",
-                    new RelayCommand(() => OpenRequestsFor(_historyAppliedStart, _historyAppliedEnd, model.Model))));
+                var color = AnalysisColors[model.Model == "unknown" ? 4 : AnalysisModels.Count % AnalysisColors.Length];
+                var cache = model.ReportedCacheHitPercent is { } hit ? $"{hit:0.#}%" : "—";
+                AnalysisModels.Add(new(name, model.TotalTokens.ToString("N0"), cache,
+                    FormatAnalysisCost(model.EstimatedCostUsd), share, $"{share:0.#}%", color)
+                {
+                    OpenRequests = new RelayCommand(() => OpenRequestsFor(_historyAppliedStart, _historyAppliedEnd, model.Model))
+                });
             }
         }
         OnPropertyChanged(nameof(AnalysisPricingCoverage));
@@ -1855,7 +1957,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     private static string FormatAnalysisCost(decimal? cost) => cost is null ? "—"
-        : cost is > 0 and < 1 ? $"≈ ${cost:0.0000}" : $"≈ ${cost:0.00}";
+        : cost is > 0 and < 10 ? $"≈ ${cost:0.0000}" : $"≈ ${cost:0.00}";
 
     private void ClearHistoryResults(string status)
     {
@@ -1870,6 +1972,8 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(HistoryReturnedLabel));
         HistoryOfficialAverageTokens = "—";
         HistoryOfficialPeakDate = "—";
+        AnalysisPeakDay = "";
+        OnPropertyChanged(nameof(AnalysisPeakDay));
         HistoryOfficialPeakTokens = "—";
         HistoryOfficialStatus = status;
         _historyLocalUsage = null;

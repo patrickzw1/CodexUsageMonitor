@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using CodexUsageMonitor.Core.Models;
 
@@ -15,7 +16,10 @@ public sealed record OfficialUsageParseResult(
     OfficialUsageSnapshot? Snapshot,
     bool SummaryComplete,
     bool DailyUsageRecognized,
-    bool DailyUsageComplete);
+    bool DailyUsageComplete)
+{
+    public bool HasInvalidDailyRows { get; init; }
+}
 
 public static class AppServerResponseParser
 {
@@ -198,7 +202,7 @@ public static class AppServerResponseParser
             longestStreak = ReadNonNegativeInt(summary, "longestStreakDays");
         }
 
-        var daily = new List<DailyUsagePoint>();
+        var totals = new Dictionary<DateOnly, long?>();
         var dailyRowsValid = true;
         var hasDailyArray = result.TryGetProperty("dailyUsageBuckets", out var buckets)
                             && buckets.ValueKind == JsonValueKind.Array;
@@ -213,18 +217,25 @@ public static class AppServerResponseParser
                 }
 
                 var dateText = ReadString(bucket, "startDate");
-                var tokens = ReadLong(bucket, "tokens");
-                if (DateOnly.TryParse(dateText, out var date) && tokens is >= 0)
-                {
-                    daily.Add(new DailyUsagePoint(date, tokens.Value));
-                }
-                else
+                if (!DateOnly.TryParseExact(dateText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
                 {
                     dailyRowsValid = false;
+                    continue;
                 }
+
+                // A conflicting or malformed value invalidates just this date, regardless of row order.
+                var tokens = ReadNonNegativeLong(bucket, "tokens");
+                if (!tokens.HasValue || (totals.TryGetValue(date, out var prior) && prior != tokens))
+                {
+                    dailyRowsValid = false;
+                    tokens = null;
+                }
+                totals[date] = tokens;
             }
         }
 
+        var daily = totals.Where(pair => pair.Value.HasValue)
+            .Select(pair => new DailyUsagePoint(pair.Key, pair.Value!.Value)).ToArray();
         var recognized = hasSummaryObject || hasDailyArray;
         var snapshot = recognized
             ? new OfficialUsageSnapshot(lifetime, peak, currentStreak, longestStreak, daily)
@@ -237,7 +248,10 @@ public static class AppServerResponseParser
             && currentStreak.HasValue
             && longestStreak.HasValue,
             hasDailyArray,
-            hasDailyArray && daily.Count > 0 && dailyRowsValid);
+            hasDailyArray && daily.Length > 0 && dailyRowsValid)
+        {
+            HasInvalidDailyRows = !dailyRowsValid
+        };
     }
 
     private static QuotaBucketSnapshot ParseBucket(JsonElement element, string fallbackId)
@@ -287,10 +301,10 @@ public static class AppServerResponseParser
             : null;
 
     private static int? ReadInt(JsonElement element, string name)
-        => element.TryGetProperty(name, out var value) && value.TryGetInt32(out var number) ? number : null;
+        => element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) ? number : null;
 
     private static long? ReadLong(JsonElement element, string name)
-        => element.TryGetProperty(name, out var value) && value.TryGetInt64(out var number) ? number : null;
+        => element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number) ? number : null;
 
     private static long? ReadWindowDuration(JsonElement element, string name)
     {
