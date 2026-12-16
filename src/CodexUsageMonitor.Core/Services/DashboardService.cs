@@ -116,12 +116,12 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
             return await _repository.GetRequestFilterOptionsAsync(from, until, filter.Model, cancellationToken);
         }, cancellationToken);
 
-    public Task<IReadOnlyDictionary<string, string>> ReadSessionNamesAsync(CancellationToken cancellationToken) =>
+    public Task<SessionNameLookup> ReadSessionNamesAsync(CancellationToken cancellationToken) =>
         Task.Run(async () =>
         {
             await EnsureInitializedAsync(cancellationToken);
             var names = await _appServerClient.ReadThreadNamesAsync(cancellationToken);
-            return await _repository.MapSessionNamesAsync(names, cancellationToken);
+            return names with { Names = await _repository.MapSessionNamesAsync(names.Names, cancellationToken) };
         }, cancellationToken);
 
     private async Task<DashboardSnapshot> RefreshCoreAsync(
@@ -282,8 +282,7 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
 
         var ranges = UsageTimeRanges.Create(nowUtc, _timeZone);
         var historyStart = new[] { ranges.MonthStartUtc, ranges.ThirtyDayStartUtc }.Min();
-        var historyEnd = new[] { ranges.MonthEndUtc, ranges.TomorrowStartUtc }.Max();
-        var usageEvents = await _repository.QueryEventsAsync(historyStart, historyEnd, cancellationToken);
+        var usageEvents = await _repository.QueryEventsAsync(historyStart, ranges.TomorrowStartUtc, cancellationToken);
 
         var history = await _repository.GetResetHistoryAsync(cancellationToken: cancellationToken);
         var pace = generalWeeklyStale
@@ -297,7 +296,7 @@ public sealed class DashboardService : IDashboardService, IUpdateCheckSettingsSt
             officialUsage,
             officialUsageUpdatedAt,
             officialUsageStale,
-            AggregateRange(usageEvents, ranges.MonthStartUtc, ranges.MonthEndUtc, pricing.Prices),
+            AggregateRange(usageEvents, ranges.MonthStartUtc, ranges.TomorrowStartUtc, pricing.Prices),
             AggregateRange(usageEvents, ranges.TodayStartUtc, ranges.TomorrowStartUtc, pricing.Prices),
             AggregateRange(usageEvents, ranges.SevenDayStartUtc, ranges.TomorrowStartUtc, pricing.Prices),
             AggregateRange(usageEvents, ranges.ThirtyDayStartUtc, ranges.TomorrowStartUtc, pricing.Prices),

@@ -43,7 +43,7 @@ public static class UsageCalculator
         decimal? cost = pricedRows.Length == 0 ? null : SaturatingDecimalSum(pricedRows.Select(item => item.EstimatedCostUsd!.Value));
         decimal? savings = pricedRows.Length == 0 ? null : SaturatingDecimalSum(pricedRows.Select(item => item.CacheSavingsUsd!.Value));
         decimal? costWithoutCaching = pricedRows.Length == 0 ? null : SaturatingDecimalSum(pricedRows.Select(item => item.CostWithoutCachingUsd!.Value));
-        var turns = observations.Where(item => item.HasCompletedTurn).DistinctBy(item => item.CompletedTurn!.TurnKey).ToArray();
+        var turns = CompleteTurns(observations).ToArray();
         var measuredTurns = turns.Where(item => item.TurnOutputTokensPerSecond.HasValue).ToArray();
 
         return new UsageAggregation(
@@ -65,9 +65,36 @@ public static class UsageCalculator
         };
     }
 
+    private static IEnumerable<TokenUsageEvent> CompleteTurns(IReadOnlyCollection<TokenUsageEvent> observations)
+    {
+        // A turn can straddle midnight. Counting its last request alone would import
+        // both the preceding month's output and its duration into this month's speed.
+        var totals = new Dictionary<string, (int Count, int Known, long Output)>(StringComparer.Ordinal);
+        foreach (var item in observations)
+        {
+            if (item.TurnKey is not { } key) continue;
+            var sum = totals.GetValueOrDefault(key);
+            totals[key] = (sum.Count + 1, sum.Known + (item.HasOutputTokens ? 1 : 0), AddTokens(sum.Output, item.OutputTokens));
+        }
+        foreach (var item in observations.Where(x => x.HasCompletedTurn).DistinctBy(x => x.CompletedTurn!.TurnKey))
+        {
+            var turn = item.CompletedTurn!;
+            // Legacy summaries predate the per-request links and retained only the final event.
+            if (turn.RequestCount is null || totals.TryGetValue(turn.TurnKey, out var sum)
+                && turn.Covers(sum.Count, sum.Known, sum.Output)) yield return item;
+        }
+    }
+
     internal static RequestUsageRow PriceRequest(TokenUsageEvent item, IReadOnlyDictionary<string, TokenPrice> prices)
     {
         if (!TryGetPrice(item.Model, prices, out var price)) return new(item, null, null);
+        // The threshold applies to a single prompt (including its cached prefix), never a roll-up.
+        if (item.InputTokens > 272_000 && PriceCatalogService.HasLongContextRate(price.Model))
+        {
+            if (item.ObservationKind != UsageObservationKind.SingleReport) return new(item, price, null);
+            try { price = new(price.Model, 2 * price.InputPerMillion, 2 * price.CachedInputPerMillion, 1.5m * price.OutputPerMillion); }
+            catch (OverflowException) { return new(item, null, null); }
+        }
         var cost = item.HasCostBreakdown
             ? EstimateCost(item.InputTokens, item.CachedInputTokens, item.OutputTokens, price)
             : (decimal?)null;
@@ -123,26 +150,34 @@ public static class UsageCalculator
             // A total-only legacy row contributes no input to the denominator.
             IncompleteCacheDetails = items.Any(item => item.InputTokens > 0 && (!item.HasInputTokens || !item.HasCachedInputTokens))
         };
-        if (!TryGetPrice(model, prices, out var price)) return summary;
-        var priced = items.Where(item => item.HasCostBreakdown).ToArray();
-        if (priced.Length == 0) return summary;
-        var pricedInput = SaturatingSum(priced.Select(item => item.InputTokens));
-        var pricedCache = Math.Min(pricedInput, SaturatingSum(priced.Select(item => item.CachedInputTokens)));
-        var pricedOutput = SaturatingSum(priced.Select(item => item.OutputTokens));
+        long pricedTokens = 0;
+        decimal? cost = null;
+        decimal savings = 0, withoutCaching = 0;
+        foreach (var item in items)
+        {
+            var row = PriceRequest(item, prices);
+            if (row.EstimatedCostUsd is not { } amount || row.Price is not { } price) continue;
+            pricedTokens = AddTokens(pricedTokens, item.TotalTokens);
+            cost = AddCost(cost ?? 0, amount);
+            savings = AddCost(savings, ScaledTokenCost(item.CachedInputTokens, price.InputPerMillion - price.CachedInputPerMillion));
+            withoutCaching = AddCost(withoutCaching, EstimateCost(item.InputTokens, 0, item.OutputTokens, price));
+        }
+        if (!cost.HasValue) return summary;
         return summary with
         {
-            PricedTokens = SaturatingSum(priced.Select(item => item.TotalTokens)),
-            EstimatedCostUsd = EstimateCost(pricedInput, pricedCache, pricedOutput, price),
-            CacheSavingsUsd = ScaledTokenCost(pricedCache, Math.Max(price.InputPerMillion - price.CachedInputPerMillion, 0)),
-            CostWithoutCachingUsd = EstimateCost(pricedInput, 0, pricedOutput, price)
+            PricedTokens = pricedTokens,
+            EstimatedCostUsd = cost,
+            CacheSavingsUsd = savings,
+            CostWithoutCachingUsd = withoutCaching
         };
     }
 
     private static decimal EstimateCost(long input, long cached, long output, TokenPrice price)
-        => SaturatingDecimalSum([
-            ScaledTokenCost(Math.Max(input - cached, 0), price.InputPerMillion),
-            ScaledTokenCost(cached, price.CachedInputPerMillion),
-            ScaledTokenCost(output, price.OutputPerMillion)]);
+    {
+        var inputCost = AddCost(ScaledTokenCost(input - cached, price.InputPerMillion),
+            ScaledTokenCost(cached, price.CachedInputPerMillion));
+        return AddCost(inputCost, ScaledTokenCost(output, price.OutputPerMillion));
+    }
 
     private static decimal ScaledTokenCost(long tokens, decimal perMillion)
     {
@@ -151,17 +186,13 @@ public static class UsageCalculator
         catch (OverflowException) { return decimal.MaxValue; }
     }
 
-    private static decimal SaturatingDecimalSum(IEnumerable<decimal> values)
+    internal static decimal AddCost(decimal total, decimal value)
     {
-        decimal total = 0;
-        foreach (var value in values)
-        {
-            if (value <= 0) continue;
-            try { total = checked(total + value); }
-            catch (OverflowException) { return decimal.MaxValue; }
-        }
-        return total;
+        try { return checked(total + value); }
+        catch (OverflowException) { return decimal.MaxValue; }
     }
+
+    private static decimal SaturatingDecimalSum(IEnumerable<decimal> values) => values.Aggregate(0m, AddCost);
 
     private static bool TryGetPrice(
         string model,
@@ -188,24 +219,8 @@ public static class UsageCalculator
         return (trimmed.Length <= MaxModelNameChars ? trimmed : trimmed[..MaxModelNameChars]).ToLowerInvariant();
     }
 
-    public static long SaturatingSum(IEnumerable<long> values)
-    {
-        long total = 0;
-        foreach (var value in values)
-        {
-            if (value <= 0)
-            {
-                continue;
-            }
+    internal static long AddTokens(long total, long value) =>
+        value <= 0 ? total : long.MaxValue - total < value ? long.MaxValue : total + value;
 
-            if (long.MaxValue - total < value)
-            {
-                return long.MaxValue;
-            }
-
-            total += value;
-        }
-
-        return total;
-    }
+    public static long SaturatingSum(IEnumerable<long> values) => values.Aggregate(0L, AddTokens);
 }

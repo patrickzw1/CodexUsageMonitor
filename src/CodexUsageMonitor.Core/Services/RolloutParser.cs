@@ -37,7 +37,7 @@ public sealed record RolloutParseResult(
 
 public sealed class RolloutParser
 {
-    public const int ParserVersion = 4;
+    public const int ParserVersion = 5;
     public const int MaxLineBytes = 1024 * 1024;
     public const int BatchSize = 256;
     public const long MaxTokenValue = 10_000_000_000_000;
@@ -226,6 +226,7 @@ public sealed class RolloutParser
                         totalTokens)
                     {
                         SessionHash = sessionHash,
+                        TurnKey = kind == UsageObservationKind.SingleReport ? turns.ResolveKey(tokenPayload, sessionHash) : null,
                         ObservationKind = kind,
                         ReportedFields = knownFields
                     };

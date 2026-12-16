@@ -90,6 +90,7 @@ public sealed record TokenUsageEvent(
     long TotalTokens)
 {
     internal string? SessionHash { get; init; }
+    public string? TurnKey { get; init; }
     public string? SessionCode { get; init; }
     public UsageObservationKind ObservationKind { get; init; }
     internal UsageFields ReportedFields { get; init; } = UsageFields.All;
@@ -111,7 +112,12 @@ public sealed record TokenUsageEvent(
 }
 
 public sealed record CompletedRolloutTurn(
-    string TurnKey, string EventKey, long? OutputTokens, double? DurationSeconds, double? FirstModelTokenSeconds);
+    string TurnKey, string EventKey, long? OutputTokens, double? DurationSeconds, double? FirstModelTokenSeconds,
+    int? RequestCount = null)
+{
+    internal bool Covers(long count, long known, long output) =>
+        count == RequestCount && count == known && output == OutputTokens;
+}
 
 [Flags]
 internal enum UsageFields
@@ -135,6 +141,8 @@ public sealed record RequestFilter(
     string? Model = null)
 {
     public bool Ascending { get; init; }
+    // null selects all turns; an empty key selects unassigned records.
+    public string? TurnKey { get; init; }
 }
 
 public sealed record RequestCursor(DateTimeOffset TimestampUtc, string EventKey);
@@ -142,40 +150,18 @@ public sealed record RequestUsageRow(TokenUsageEvent Usage, TokenPrice? Price, d
 public sealed record RequestPage(IReadOnlyList<RequestUsageRow> Rows, RequestCursor? NextCursor)
 {
     public RequestTotals? Totals { get; init; }
+    public IReadOnlyCollection<RequestGroup> Sessions { get; init; } = [];
 }
 
 public sealed record RequestTotals(long Count, long? Output, long KnownOutputCount, double? CacheRate,
-    decimal? Cost, long PricedCount)
-{
-    internal static RequestTotals Sum(IEnumerable<(RequestUsageRow Row, long Count)> groups)
-    {
-        long count = 0, known = 0, output = 0, input = 0, cached = 0, priced = 0;
-        decimal cost = 0;
-        foreach (var (row, size) in groups)
-        {
-            var usage = row.Usage;
-            count += size;
-            if (usage.HasOutputTokens)
-            {
-                output += usage.OutputTokens;
-                known += size;
-            }
-            if (usage.CacheHitPercent.HasValue)
-            {
-                input += usage.InputTokens;
-                cached += usage.CachedInputTokens;
-            }
-            if (row.EstimatedCostUsd is { } amount)
-            {
-                cost += amount;
-                priced += size;
-            }
-        }
-        return new(count, known > 0 ? output : null, known, input > 0 ? 100d * cached / input : null,
-            priced > 0 ? cost : null, priced);
-    }
-}
+    decimal? Cost, long PricedCount);
 public sealed record RequestFilterOptions(IReadOnlyList<string> SessionCodes, IReadOnlyList<string> Models, bool HasUnlinked);
+
+public enum NameReadStatus { Complete, NoTitles, Unavailable, TimedOut, Truncated, Failed }
+public sealed record SessionNameLookup(IReadOnlyDictionary<string, string> Names, NameReadStatus Status = NameReadStatus.Complete)
+{
+    public static SessionNameLookup Unavailable => new(new Dictionary<string, string>(), NameReadStatus.Unavailable);
+}
 
 public sealed record TokenPrice(
     string Model,

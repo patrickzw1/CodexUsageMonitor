@@ -9,8 +9,8 @@ public interface IRolloutUsageScanner
 
 public interface ICodexAppServerClient
 {
-    Task<IReadOnlyDictionary<string, string>> ReadThreadNamesAsync(CancellationToken cancellationToken)
-        => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
+    Task<SessionNameLookup> ReadThreadNamesAsync(CancellationToken cancellationToken)
+        => Task.FromResult(SessionNameLookup.Unavailable);
     Task<AppServerSnapshot> ReadSnapshotAsync(CancellationToken cancellationToken = default);
 }
 
@@ -76,8 +76,8 @@ public interface IDashboardService
         CancellationToken cancellationToken = default)
         => throw new NotSupportedException("Request history is unavailable for this dashboard service.");
 
-    Task<IReadOnlyDictionary<string, string>> ReadSessionNamesAsync(CancellationToken cancellationToken)
-        => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
+    Task<SessionNameLookup> ReadSessionNamesAsync(CancellationToken cancellationToken)
+        => Task.FromResult(SessionNameLookup.Unavailable);
 
     Task<RequestFilterOptions> GetRequestFilterOptionsAsync(RequestFilter filter, CancellationToken cancellationToken)
         => GetRequestFilterOptionsAsync(cancellationToken);

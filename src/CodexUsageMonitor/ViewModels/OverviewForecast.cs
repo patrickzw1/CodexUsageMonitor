@@ -24,6 +24,8 @@ public sealed record OverviewForecast
     public string EndTime { get; private init; } = "";
     public bool HasEnd => EndDate.Length > 0;
     public double Fraction { get; private init; } = 1;
+    public double ElapsedFraction { get; private init; }
+    public double EndFraction => ElapsedFraction + (1 - ElapsedFraction) * Fraction;
     public bool ShowResetFallback { get; private init; } = true;
 
     public static OverviewForecast Create(DashboardSnapshot snapshot, bool english)
@@ -65,7 +67,7 @@ public sealed record OverviewForecast
         var left = reset.Value - now;
         var elapsed = duration - left;
         if (elapsed < TimeSpan.Zero) return result;
-        result = result with { Elapsed = english
+        result = result with { ElapsedFraction = elapsed / duration, Elapsed = english
             ? $"{elapsed.TotalDays:0.#} / {duration.TotalDays:0.#} days"
             : $"已过 {elapsed.TotalDays:0.#} 天 / 共 {duration.TotalDays:0.#} 天" };
         if (remaining < 0) return result;

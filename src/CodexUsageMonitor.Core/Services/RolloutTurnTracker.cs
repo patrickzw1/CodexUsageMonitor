@@ -26,6 +26,20 @@ internal sealed class RolloutTurnTracker(RolloutTurnCheckpoint? checkpoint, stri
 {
     internal RolloutTurnCheckpoint? Active { get; private set; } = checkpoint is null ? null : checkpoint with { };
     internal string? ContextKey { get; private set; } = contextKey;
+    // Grouping requires an explicit start and matching context. Timings additionally
+    // require both usage streams to agree through completion.
+    internal string? ResolveKey(JsonElement tokenPayload, string? sessionHash)
+    {
+        if (Active is not { HasContext: true } turn || turn.Key != ContextKey) return null;
+        if (!tokenPayload.TryGetProperty("turn_id", out _)
+            || KeyOf(tokenPayload, sessionHash) == turn.Key) return turn.Key;
+        Invalidate();
+        return null;
+    }
+
+    private static string? KeyOf(JsonElement payload, string? sessionHash) =>
+        sessionHash is not null && RolloutParser.ReadString(payload, "turn_id") is { Length: > 0 and <= RolloutParser.MaxSessionIdChars } id
+            ? RolloutParser.Hash(sessionHash + "|" + id) : null;
 
     internal void Invalidate()
     {
@@ -42,8 +56,7 @@ internal sealed class RolloutTurnTracker(RolloutTurnCheckpoint? checkpoint, stri
         var marker = type == "event_msg" ? RolloutParser.ReadString(payload, "type") : type;
         if (marker is not ("task_started" or "turn_started" or "task_complete" or "turn_complete" or "turn_aborted"
             or "turn_context" or "token_usage_record")) return null;
-        var key = RolloutParser.ReadString(payload, "turn_id") is { Length: > 0 and <= RolloutParser.MaxSessionIdChars } id
-            ? RolloutParser.Hash(sessionHash + "|" + id) : null;
+        var key = KeyOf(payload, sessionHash);
         if (marker == "turn_context")
         {
             ContextKey = key;
@@ -66,7 +79,7 @@ internal sealed class RolloutTurnTracker(RolloutTurnCheckpoint? checkpoint, stri
         }
         if (Active is not { } turn) return null;
         if (marker == "turn_aborted") { Active = null; return null; }
-        if (key != turn.Key) { Invalidate(); return null; }
+        if (key != turn.Key) { ContextKey = null; Invalidate(); return null; }
         if (marker == "token_usage_record")
         {
             ObserveResponse(turn, sessionHash, payload);
@@ -84,7 +97,7 @@ internal sealed class RolloutTurnTracker(RolloutTurnCheckpoint? checkpoint, stri
         var seconds = DurationSeconds(turn, root, payload);
         var firstMs = Number(payload, "time_to_first_token_ms");
         var first = firstMs >= 0 && firstMs / 1000.0 <= seconds ? firstMs / 1000.0 : null;
-        return new(turn.Key, turn.LastEventKey, turn.RecordOutput, seconds, first);
+        return new(turn.Key, turn.LastEventKey, turn.RecordOutput, seconds, first, turn.RecordCount);
     }
 
     private static void ObserveResponse(RolloutTurnCheckpoint turn, string sessionHash, JsonElement payload)

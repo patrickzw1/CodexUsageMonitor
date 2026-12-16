@@ -1466,6 +1466,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var sameSnapshot = ReferenceEquals(_historySnapshot, snapshot);
         HistoryMaximumDate = today.ToDateTime(TimeOnly.MinValue);
+        var followMonth = !_historySelectionPending && _historySnapshot is { } prior
+            && SelectedHistoryYear == prior.RefreshedAt.Year && SelectedHistoryMonth == prior.RefreshedAt.Month;
         UpdateHistoryYears(snapshot, today);
         if (!_historyRangeInitialized)
         {
@@ -1474,6 +1476,11 @@ public sealed partial class MainViewModel : ObservableObject
             HistoryCustomStartDate = new DateOnly(today.Year, today.Month, 1).ToDateTime(TimeOnly.MinValue);
             HistoryCustomEndDate = today.ToDateTime(TimeOnly.MinValue);
             _historyRangeInitialized = true;
+        }
+        else if (followMonth)
+        {
+            SetProperty(ref _selectedHistoryYear, today.Year, nameof(SelectedHistoryYear));
+            SetProperty(ref _selectedHistoryMonth, today.Month, nameof(SelectedHistoryMonth));
         }
 
         OnPropertyChanged(nameof(CanSelectNextHistoryMonth));

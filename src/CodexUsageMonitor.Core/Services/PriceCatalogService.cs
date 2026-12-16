@@ -36,7 +36,7 @@ public sealed partial class PriceCatalogService : IPriceCatalogService
         IReadOnlyDictionary<string, TokenPrice> parsed = new Dictionary<string, TokenPrice>();
         try
         {
-            var results = await Task.WhenAll(ModelDefinitions.Select(model => ReadOfficialPriceAsync(model, cancellationToken)));
+            var results = await Task.WhenAll(ModelDefinitions.Select(model => ReadOfficialPriceAsync(model.Model, cancellationToken)));
             parsed = results
                 .Where(item => item is not null)
                 .Cast<TokenPrice>()
@@ -230,31 +230,36 @@ public sealed partial class PriceCatalogService : IPriceCatalogService
         }
     }
 
+    // A single catalogue drives both offline pricing and online discovery.
+    private static readonly TokenPrice[] TieredModels =
+    [
+        new TokenPrice("gpt-6.3-astra", 8m, 0.4m, 40m),
+        new TokenPrice("gpt-6.2-astra", 8m, 0.4m, 40m),
+        new TokenPrice("gpt-6.2-sol", 2m, 0.1m, 10m),
+        new TokenPrice("gpt-6-astra", 10m, 1m, 50m),
+        new TokenPrice("gpt-6.1-sol", 2m, 0.1m, 10m),
+        new TokenPrice("gpt-6.1-terra", 1m, 0.05m, 5m),
+        new TokenPrice("gpt-6-sol", 2m, 0.2m, 10m),
+        new TokenPrice("gpt-6-luna", 0.1m, 0.01m, 0.5m),
+        new TokenPrice("gpt-5.6-sol", 5m, 0.5m, 30m),
+        new TokenPrice("gpt-5.6-terra", 2m, 0.2m, 12m),
+        new TokenPrice("gpt-5.6-luna", 0.2m, 0.02m, 1.2m),
+        new TokenPrice("gpt-5.5", 5m, 0.5m, 30m),
+        new TokenPrice("gpt-5.4", 2.5m, 0.25m, 15m)
+    ];
+
+    private static readonly TokenPrice[] ModelDefinitions = [.. TieredModels, new("gpt-5.4-mini", 0.75m, 0.075m, 4.5m)];
+    private static readonly HashSet<string> TieredNames = TieredModels.Select(p => p.Model).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    internal static bool HasLongContextRate(string model) => TieredNames.Contains(model);
+
     public static PricingSnapshot CreateBuiltInSnapshot(string? statusMessage = null)
     {
-        var prices = new[]
-        {
-            new TokenPrice("gpt-6.2-astra", 8m, 0.4m, 40m),
-            new TokenPrice("gpt-6.2-sol", 2m, 0.1m, 10m),
-            new TokenPrice("gpt-6-astra", 10m, 1m, 50m),
-            new TokenPrice("gpt-6.1-sol", 2m, 0.1m, 10m),
-            new TokenPrice("gpt-6.1-terra", 1m, 0.05m, 5m),
-            new TokenPrice("gpt-6-sol", 2m, 0.2m, 10m),
-            new TokenPrice("gpt-6-luna", 0.1m, 0.01m, 0.5m),
-            new TokenPrice("gpt-5.6-sol", 4m, 0.4m, 20m),
-            new TokenPrice("gpt-5.6-terra", 2m, 0.2m, 12m),
-            new TokenPrice("gpt-5.6-luna", 0.2m, 0.02m, 1.2m),
-            new TokenPrice("gpt-5.5", 5m, 0.5m, 30m),
-            new TokenPrice("gpt-5.4", 2.5m, 0.25m, 15m),
-            new TokenPrice("gpt-5.4-mini", 0.75m, 0.075m, 4.5m)
-        }.ToDictionary(item => item.Model, StringComparer.OrdinalIgnoreCase);
-
         return new PricingSnapshot(
-            prices,
-            new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero),
+            ModelDefinitions.ToDictionary(item => item.Model, StringComparer.OrdinalIgnoreCase),
+            new DateTimeOffset(2026, 12, 16, 0, 0, 0, TimeSpan.Zero),
             OfficialPricingUri,
             false,
-            statusMessage ?? "官方价格刷新失败，使用 2026-12-01 内置价格");
+            statusMessage ?? "官方价格刷新失败，使用 2026-12-16 内置价格");
     }
 
     private static void EnsureOfficialUri(Uri uri)
@@ -265,23 +270,6 @@ public sealed partial class PriceCatalogService : IPriceCatalogService
             throw new InvalidOperationException("价格请求被限制在 OpenAI 官方开发者文档域名");
         }
     }
-
-    private static readonly string[] ModelDefinitions =
-    {
-        "gpt-6.2-astra",
-        "gpt-6.2-sol",
-        "gpt-6-astra",
-        "gpt-6.1-sol",
-        "gpt-6.1-terra",
-        "gpt-6-sol",
-        "gpt-6-luna",
-        "gpt-5.6-sol",
-        "gpt-5.6-terra",
-        "gpt-5.6-luna",
-        "gpt-5.5",
-        "gpt-5.4",
-        "gpt-5.4-mini"
-    };
 
     private sealed record CacheDocument(DateTimeOffset UpdatedAt, TokenPrice[] Prices);
 

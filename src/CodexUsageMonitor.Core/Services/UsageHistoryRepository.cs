@@ -207,6 +207,7 @@ public sealed class UsageHistoryRepository(string databasePath)
         {
             await EnsureColumnAsync(connection, table, "observation_kind", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
             await EnsureColumnAsync(connection, table, "reported_fields", "INTEGER", cancellationToken);
+            await EnsureColumnAsync(connection, table, "turn_key", "TEXT", cancellationToken);
         }
 
         var cleanup = connection.CreateCommand();
@@ -214,6 +215,7 @@ public sealed class UsageHistoryRepository(string databasePath)
             CREATE INDEX IF NOT EXISTS idx_usage_page ON usage_events(timestamp_utc DESC, event_key DESC);
             CREATE INDEX IF NOT EXISTS idx_usage_model_page ON usage_events(model, timestamp_utc DESC, event_key DESC);
             CREATE INDEX IF NOT EXISTS idx_usage_session_page ON usage_events(session_number, timestamp_utc DESC, event_key DESC);
+            CREATE INDEX IF NOT EXISTS idx_usage_turn_page ON usage_events(session_number, turn_key, timestamp_utc DESC, event_key DESC);
             CREATE INDEX IF NOT EXISTS idx_usage_copy ON usage_events(event_key, observation_kind DESC, session_number DESC, (turn_summary_json IS NOT NULL) DESC, total_tokens DESC, source_id);
             DELETE FROM usage_events_staging;
             DELETE FROM usage_turns_staging;
@@ -288,8 +290,8 @@ public sealed class UsageHistoryRepository(string databasePath)
             insert.CommandText = """
                 INSERT OR IGNORE INTO usage_events_staging (
                     rebuild_id, source_id, event_key, timestamp_utc, model, input_tokens,
-                    cached_input_tokens, output_tokens, reasoning_tokens, total_tokens, session_hash, observation_kind, reported_fields)
-                VALUES ($rebuild, $source, $event, $timestamp, $model, $input, $cached, $output, $reasoning, $total, $session, $kind, $fields)
+                    cached_input_tokens, output_tokens, reasoning_tokens, total_tokens, session_hash, observation_kind, reported_fields, turn_key)
+                VALUES ($rebuild, $source, $event, $timestamp, $model, $input, $cached, $output, $reasoning, $total, $session, $kind, $fields, $turn)
                 """;
             insert.Parameters.AddWithValue("$rebuild", rebuildId);
             AddEventParameters(insert, sourceId, item);
@@ -385,9 +387,9 @@ public sealed class UsageHistoryRepository(string databasePath)
             WHERE rebuild_id = $rebuild AND source_id = $source AND session_hash IS NOT NULL;
             INSERT OR IGNORE INTO usage_events (
                 source_id, event_key, timestamp_utc, model, input_tokens, cached_input_tokens,
-                output_tokens, reasoning_tokens, total_tokens, session_number, observation_kind, reported_fields)
+                output_tokens, reasoning_tokens, total_tokens, session_number, observation_kind, reported_fields, turn_key)
             SELECT s.source_id, s.event_key, s.timestamp_utc, s.model, s.input_tokens, s.cached_input_tokens,
-                   s.output_tokens, s.reasoning_tokens, s.total_tokens, u.session_number, s.observation_kind, s.reported_fields
+                   s.output_tokens, s.reasoning_tokens, s.total_tokens, u.session_number, s.observation_kind, s.reported_fields, s.turn_key
             FROM usage_events_staging AS s LEFT JOIN usage_sessions AS u ON u.session_hash = s.session_hash
             WHERE s.rebuild_id = $rebuild AND s.source_id = $source;
             UPDATE usage_events AS e SET turn_summary_json = t.summary_json
@@ -452,12 +454,13 @@ public sealed class UsageHistoryRepository(string databasePath)
     // Read all columns from one source, preferring an explicit report over an interval or baseline.
     private const string CanonicalEvent = """
         e.source_id = (SELECT copy.source_id FROM usage_events AS copy WHERE copy.event_key = e.event_key
-                       ORDER BY copy.observation_kind DESC, copy.session_number DESC, (copy.turn_summary_json IS NOT NULL) DESC, copy.total_tokens DESC, copy.source_id LIMIT 1)
+                       ORDER BY copy.observation_kind DESC, copy.session_number DESC, (copy.turn_summary_json IS NOT NULL) DESC,
+                                (copy.turn_key IS NOT NULL) DESC, copy.total_tokens DESC, copy.source_id LIMIT 1)
         """;
 
     private const string EventColumns = """
         source_id, event_key, timestamp_utc, model, input_tokens, cached_input_tokens,
-        output_tokens, reasoning_tokens, total_tokens, session_number, observation_kind, reported_fields, turn_summary_json
+        output_tokens, reasoning_tokens, total_tokens, session_number, observation_kind, reported_fields, turn_summary_json, turn_key
         """;
 
     private static List<string> RequestPredicates(SqliteCommand command, DateTimeOffset? fromUtc, DateTimeOffset? untilUtc)
@@ -500,34 +503,31 @@ public sealed class UsageHistoryRepository(string databasePath)
         {
             if (!sessionCode.StartsWith("S-", StringComparison.Ordinal)
                 || !long.TryParse(sessionCode.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out var number))
-                return new([], null) { Totals = RequestTotals.Sum([]) };
+                return new([], null) { Totals = new RequestGroup().Totals };
             predicates.Add("session_number = $session");
             command.Parameters.AddWithValue("$session", number);
         }
         var where = string.Join(" AND ", predicates);
-        // Aggregate before applying the cursor. Group only rows with identical pricing eligibility.
-        RequestTotals? totals = null;
-        if (cursor is null)
+        // Apply context tiers before aggregation. Keep headers and the first page on
+        // the same read snapshot. A branch query only needs its own children.
+        RequestGroup? root = null;
+        if (cursor is null && filter.TurnKey is null)
         {
-            command.CommandText = $"""
-                SELECT model, COALESCE(reported_fields,
-                    (input_tokens > 0) + 2*(cached_input_tokens > 0) + 4*(output_tokens > 0)) AS flags,
-                    SUM(input_tokens), SUM(cached_input_tokens), SUM(output_tokens), COUNT(*)
-                FROM usage_events e WHERE {where}
-                GROUP BY model, flags, (input_tokens = 0)
-                """;
-            var groups = new List<(RequestUsageRow, long)>();
+            command.CommandText = $"SELECT {EventColumns} FROM usage_events e WHERE {where}";
+            root = new();
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var item = new TokenUsageEvent("", "", default, reader.GetString(0), reader.GetInt64(2),
-                    reader.GetInt64(3), reader.GetInt64(4), 0, 0) { ReportedFields = (UsageFields)reader.GetInt32(1) };
-                groups.Add((UsageCalculator.PriceRequest(item, prices), reader.GetInt64(5)));
+                root.Add(UsageCalculator.PriceRequest(ReadEvent(reader), prices));
             }
-            totals = RequestTotals.Sum(groups);
         }
-        else
+        if (filter.TurnKey is { } turnKey)
+        {
+            where += turnKey.Length == 0 ? " AND turn_key IS NULL" : " AND turn_key = $turn";
+            if (turnKey.Length > 0) command.Parameters.AddWithValue("$turn", turnKey);
+        }
+        if (cursor is not null)
         {
             where += filter.Ascending ? " AND (timestamp_utc, event_key) > ($time, $key)"
                                      : " AND (timestamp_utc, event_key) < ($time, $key)";
@@ -543,7 +543,7 @@ public sealed class UsageHistoryRepository(string databasePath)
         var events = await ReadEventsAsync(command, cancellationToken);
         var rows = events.Take(pageSize).Select(item => UsageCalculator.PriceRequest(item, prices)).ToArray();
         var next = events.Count > pageSize ? new RequestCursor(rows[^1].Usage.TimestampUtc, rows[^1].Usage.EventKey) : null;
-        return new(rows, next) { Totals = totals };
+        return new(rows, next) { Totals = root?.Totals, Sessions = root?.Children ?? [] };
     }
 
     internal async Task<RequestFilterOptions> GetRequestFilterOptionsAsync(DateTimeOffset? fromUtc,
@@ -595,23 +595,29 @@ public sealed class UsageHistoryRepository(string databasePath)
         while (await reader.ReadAsync(cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var item = new TokenUsageEvent(reader.GetString(0), reader.GetString(1),
-                DateTimeOffset.Parse(reader.GetString(2), CultureInfo.InvariantCulture), reader.GetString(3),
-                reader.GetInt64(4), reader.GetInt64(5), reader.GetInt64(6), reader.GetInt64(7), reader.GetInt64(8));
-            // Old rows preserve their counts. A stored zero cannot establish whether the old log named that field.
-            var fields = reader.IsDBNull(11)
-                ? (item.InputTokens > 0 ? UsageFields.Input : 0) | (item.CachedInputTokens > 0 ? UsageFields.CachedInput : 0)
-                    | (item.OutputTokens > 0 ? UsageFields.Output : 0) | (item.ReasoningTokens > 0 ? UsageFields.Reasoning : 0)
-                : (UsageFields)reader.GetInt32(11);
-            result.Add(item with
-            {
-                SessionCode = reader.IsDBNull(9) ? null : SessionCode(reader.GetInt64(9)),
-                ObservationKind = (UsageObservationKind)reader.GetInt32(10),
-                ReportedFields = fields,
-                CompletedTurn = reader.IsDBNull(12) ? null : JsonSerializer.Deserialize<CompletedRolloutTurn>(reader.GetString(12))
-            });
+            result.Add(ReadEvent(reader));
         }
         return result;
+    }
+
+    private static TokenUsageEvent ReadEvent(SqliteDataReader reader)
+    {
+        var item = new TokenUsageEvent(reader.GetString(0), reader.GetString(1),
+            DateTimeOffset.Parse(reader.GetString(2), CultureInfo.InvariantCulture), reader.GetString(3),
+            reader.GetInt64(4), reader.GetInt64(5), reader.GetInt64(6), reader.GetInt64(7), reader.GetInt64(8));
+        // Old rows preserve their counts. A stored zero cannot establish whether the old log named that field.
+        var fields = reader.IsDBNull(11)
+            ? (item.InputTokens > 0 ? UsageFields.Input : 0) | (item.CachedInputTokens > 0 ? UsageFields.CachedInput : 0)
+                | (item.OutputTokens > 0 ? UsageFields.Output : 0) | (item.ReasoningTokens > 0 ? UsageFields.Reasoning : 0)
+            : (UsageFields)reader.GetInt32(11);
+        return item with
+        {
+            SessionCode = reader.IsDBNull(9) ? null : SessionCode(reader.GetInt64(9)),
+            ObservationKind = (UsageObservationKind)reader.GetInt32(10),
+            ReportedFields = fields,
+            CompletedTurn = reader.IsDBNull(12) ? null : JsonSerializer.Deserialize<CompletedRolloutTurn>(reader.GetString(12)),
+            TurnKey = reader.IsDBNull(13) ? null : reader.GetString(13)
+        };
     }
 
     public async Task SaveQuotaSnapshotAsync(
@@ -1081,6 +1087,7 @@ public sealed class UsageHistoryRepository(string databasePath)
         insert.Parameters.AddWithValue("$session", (object?)item.SessionHash ?? DBNull.Value);
         insert.Parameters.AddWithValue("$kind", (int)item.ObservationKind);
         insert.Parameters.AddWithValue("$fields", (int)item.ReportedFields);
+        insert.Parameters.AddWithValue("$turn", (object?)item.TurnKey ?? DBNull.Value);
     }
 
     private static object ToDatabaseValue(DateTimeOffset? value)

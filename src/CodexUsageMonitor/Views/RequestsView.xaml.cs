@@ -19,7 +19,6 @@ public partial class RequestsView : System.Windows.Controls.UserControl
     {
         InitializeComponent();
         _weights = Ledger.Columns.Select(column => column.Width.Value).ToArray();
-        Ledger.SizeChanged += Ledger_SizeChanged;
     }
 
     internal bool HasOpenInputPopup => IsVisible &&
@@ -40,17 +39,28 @@ public partial class RequestsView : System.Windows.Controls.UserControl
     {
         if (DataContext is ViewModels.MainViewModel model) model.DismissRequestNames();
         ShowNamesButton.Focus();
+        MetricHint.Dismiss(Dispatcher);
     }
 
     private void ConfirmNames_Click(object sender, RoutedEventArgs e)
     {
         if (DataContext is ViewModels.MainViewModel model) model.ConfirmRequestNames();
         ShowNamesButton.Focus();
+        MetricHint.Dismiss(Dispatcher);
     }
 
     internal bool CollapseDetails()
     {
-        if (!IsVisible || Ledger.SelectedIndex < 0) return false;
+        if (!IsVisible) return false;
+        if (DataContext is ViewModels.MainViewModel { BySession: true } vm)
+        {
+            var open = vm.Conversations.Where(session => session.Expanded)
+                .SelectMany(session => session.Turns).FirstOrDefault(turn => turn.Expanded);
+            if (open is null) return false;
+            open.Expanded = false;
+            return true;
+        }
+        if (Ledger.SelectedIndex < 0) return false;
         Ledger.UnselectAll();
         return true;
     }

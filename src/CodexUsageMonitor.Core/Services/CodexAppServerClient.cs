@@ -91,11 +91,12 @@ public sealed class CodexAppServerClient : ICodexAppServerClient
     }
 
     // This separate, opt-in operation never enters the snapshot, cache, or diagnostic paths.
-    public async Task<IReadOnlyDictionary<string, string>> ReadThreadNamesAsync(CancellationToken cancellationToken)
+    public async Task<SessionNameLookup> ReadThreadNamesAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var names = new Dictionary<string, string>();
-        if (_locator.Locate() is not { } executable) return names;
+        if (_locator.Locate() is not { } executable) return SessionNameLookup.Unavailable;
+        var status = NameReadStatus.Complete;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(_requestTimeout);
         using var stderrCancellation = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
@@ -117,7 +118,11 @@ public sealed class CodexAppServerClient : ICodexAppServerClient
                     {
                         id = ++requestId,
                         method = "thread/list",
-                        @params = new { limit = 50, archived, cursor, useStateDbOnly = true, currentAccountOnly = true }
+                        @params = new
+                        {
+                            limit = 50, archived, cursor, useStateDbOnly = true, currentAccountOnly = true,
+                            sourceKinds = new[] { "cli", "vscode", "appServer", "exec", "subAgent" }
+                        }
                     }, deadline.Token);
                     var result = await ReadResultAsync(process, stdout, requestId, deadline.Token);
                     foreach (var thread in result.GetProperty("data").EnumerateArray())
@@ -129,21 +134,26 @@ public sealed class CodexAppServerClient : ICodexAppServerClient
                         if (title.Length > 0) names.TryAdd(hash, title);
                     }
                     if (!result.TryGetProperty("nextCursor", out var next) || next.ValueKind != JsonValueKind.String ||
-                        string.IsNullOrEmpty(next.GetString()) || cursor == next.GetString()) break;
+                        string.IsNullOrEmpty(next.GetString())) break;
+                    if (page == 19 || cursor == next.GetString())
+                    {
+                        status = NameReadStatus.Truncated;
+                        break;
+                    }
                     cursor = next.GetString();
                 }
             }
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
-            // Keep any titles already found. Older servers may not support this operation.
+            status = deadline.IsCancellationRequested ? NameReadStatus.TimedOut : NameReadStatus.Failed;
         }
         finally
         {
             await StopAsync(process, stderrCancellation, stderr);
         }
         cancellationToken.ThrowIfCancellationRequested();
-        return names;
+        return new(names, names.Count == 0 && status == NameReadStatus.Complete ? NameReadStatus.NoTitles : status);
     }
 
     public async Task<AppServerSnapshot> ReadSnapshotAsync(CancellationToken cancellationToken = default)

@@ -74,7 +74,13 @@ public static class MetricHint
 
     private sealed class Presenter
     {
-        private readonly TextBlock _text = new() { MaxWidth = 218, FontSize = 13, TextWrapping = TextWrapping.Wrap };
+        // Popup inherits text metrics from its placement target, even across re-use.
+        private readonly TextBlock _text = new()
+        {
+            MaxWidth = 218, FontSize = 13, TextWrapping = TextWrapping.Wrap,
+            LineHeight = double.NaN, LineStackingStrategy = LineStackingStrategy.MaxHeight,
+            FontWeight = FontWeights.Normal
+        };
         private readonly Border _body;
         private readonly Popup _popup;
         private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(160) };

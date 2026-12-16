@@ -9,7 +9,43 @@ public sealed record RequestChoice(string? Key, string Label);
 public sealed partial class MainViewModel
 {
     private CancellationTokenSource? _titleRead;
-    private IReadOnlyDictionary<string, string>? _names;
+    private SessionNameLookup? _lookup;
+    private CancellationTokenSource? _branches;
+    private IReadOnlyCollection<RequestGroup> _groups = [];
+    private bool _bySession = true;
+    public bool BySession
+    {
+        get => _bySession;
+        set
+        {
+            if (!SetProperty(ref _bySession, value)) return;
+            OnPropertyChanged(nameof(ByRequest));
+        }
+    }
+    public bool ByRequest { get => !BySession; set { if (value) BySession = false; } }
+    public IReadOnlyList<RequestSessionViewModel> Conversations { get; private set; } = [];
+    public string NamesStatus
+    {
+        get
+        {
+            if (!ShowRequestNames) return "";
+            if (_lookup is null) return IsEnglish ? "Reading titles…" : "正在读取对话名…";
+            var codes = _requestOptions.SessionCodes;
+            var count = codes.Count(_lookup.Names.ContainsKey);
+            var result = IsEnglish ? $"{count}/{codes.Count} matched" : $"已匹配 {count}/{codes.Count} 个会话";
+            var reason = _lookup.Status switch
+            {
+                NameReadStatus.Unavailable => IsEnglish ? "Local service unavailable" : "本机服务不可用",
+                NameReadStatus.Failed => IsEnglish ? "Read failed" : "读取未完成",
+                NameReadStatus.TimedOut => IsEnglish ? "Timed out" : "读取超时",
+                NameReadStatus.Truncated => IsEnglish ? "Partial list" : "仅取得部分列表",
+                NameReadStatus.NoTitles => IsEnglish ? "No local titles returned" : "本机未返回标题",
+                _ when count < codes.Count => IsEnglish ? "Others unnamed or not found" : "其余未命名或未匹配",
+                _ => ""
+            };
+            return reason.Length == 0 ? result : result + " · " + reason;
+        }
+    }
     private bool _showRequestNames, _ascending;
     private RequestFilter? _optionScope;
     private RequestTotals? _totals;
@@ -20,9 +56,16 @@ public sealed partial class MainViewModel
         ? $"{values.KnownOutputCount}/{values.Count}" : "";
     public string TotalCacheRate => _totals?.CacheRate is { } value ? $"{value:0.#}%" : "—";
     public double TotalCachePercent => _totals?.CacheRate ?? 0;
-    public string TotalRequestCost => _totals?.Cost is { } value ? value is > 0 and < .00005m ? "< $0.0001" : $"${value:0.0000}" : "—";
+    public string TotalRequestCost => _totals is { } total ? RequestRowViewModel.FormatGroupCost(total) : "—";
+    public string RequestCostLabel => _requestDateKey switch
+    {
+        "currentMonth" => IsEnglish ? "This month · est." : "本月预估",
+        "previousMonth" => IsEnglish ? "Last month · est." : "上月预估",
+        null => IsEnglish ? "All dates · est." : "全部日期预估",
+        _ => IsEnglish ? "Est. cost" : "筛选范围预估"
+    };
     public string PriceCoverage => _totals is { Count: > 0 } values ? $"{values.PricedCount}/{values.Count}" : "";
-    public bool HasRequestFilters => _requestDateKey is not null || _requestSessionKey is not null || _requestModelKey is not null;
+    public bool HasRequestFilters => _requestDateKey != "currentMonth" || _requestSessionKey is not null || _requestModelKey is not null;
     public string SortText => IsEnglish ? _ascending ? "Oldest first ↑" : "Newest first ↓" : _ascending ? "时间升序 ↑" : "时间降序 ↓";
     public ICommand SortRequestsCommand => _sort ??= new(() =>
     {
@@ -55,6 +98,7 @@ public sealed partial class MainViewModel
         if (!IsNameConfirmationPending || !IsRequestsVisible || _shutdownStarted) return;
         IsNameConfirmationPending = false;
         ShowRequestNames = true;
+        OnPropertyChanged(nameof(NamesStatus));
         _titleRead = new CancellationTokenSource();
         TrackRead(LoadNamesAsync(_titleRead));
     }
@@ -67,7 +111,7 @@ public sealed partial class MainViewModel
         var previous = _titleRead;
         _titleRead = null;
         previous?.Cancel();
-        _names = null;
+        _lookup = null;
         RefreshSessionLabels();
     }
 
@@ -78,12 +122,16 @@ public sealed partial class MainViewModel
             var names = await _dashboardService.ReadSessionNamesAsync(source.Token);
             source.Token.ThrowIfCancellationRequested();
             if (!ReferenceEquals(_titleRead, source) || !IsRequestsVisible || !ShowRequestNames) return;
-            _names = names;
+            _lookup = names;
             RefreshSessionLabels();
         }
         catch (Exception)
         {
-            if (ReferenceEquals(_titleRead, source)) DismissRequestNames();
+            if (ReferenceEquals(_titleRead, source))
+            {
+                _lookup = new(new Dictionary<string, string>(), NameReadStatus.Failed);
+                OnPropertyChanged(nameof(NamesStatus));
+            }
         }
         finally
         {
@@ -95,12 +143,14 @@ public sealed partial class MainViewModel
     private void RefreshSessionLabels()
     {
         RebuildRequestChoices();
+        foreach (var conversation in Conversations)
+            conversation.SetTitle(_lookup?.Names.GetValueOrDefault(conversation.Code));
         RequestRows.Clear();
         foreach (var item in _requestValues) RequestRows.Add(ToRequestRow(item));
     }
 
     private RequestRowViewModel ToRequestRow(RequestUsageRow item) => new(item, IsEnglish,
-        item.Usage.SessionCode is { } code ? _names?.GetValueOrDefault(code) : null);
+        item.Usage.SessionCode is { } code ? _lookup?.Names.GetValueOrDefault(code) : null);
 
     private void UpdateTotals(RequestTotals? totals)
     {
@@ -123,7 +173,7 @@ public sealed partial class MainViewModel
     private DateOnly? _linkStart, _linkEnd, _analysisStart, _analysisEnd;
     private UsageAggregation? _analysisMetrics;
     private DateTime? _requestDay;
-    private string? _requestDateKey, _requestSessionKey, _requestModelKey;
+    private string? _requestDateKey = "currentMonth", _requestSessionKey, _requestModelKey;
     private bool _requestChoicesUpdating, _requestLoaded, _requestOptionsFresh;
     private string _requestStatus = string.Empty;
     private RelayCommand? _openAnalysisRequests, _moreRequests, _retryRequests;
@@ -157,6 +207,7 @@ public sealed partial class MainViewModel
             if (!SetRequestChoice(ref _requestDateKey, value)) return;
             if (IsRequestDateCustom) _requestDay ??= RequestToday.ToDateTime(TimeOnly.MinValue);
             OnPropertyChanged(nameof(RequestDay));
+            OnPropertyChanged(nameof(RequestCostLabel));
             OnPropertyChanged(nameof(IsRequestDateCustom));
             StartRequestRead();
         }
@@ -180,7 +231,7 @@ public sealed partial class MainViewModel
         set { if (SetProperty(ref _requestDay, value?.Date) && IsRequestDateCustom) StartRequestRead(); }
     }
 
-    private DateOnly RequestToday => DateOnly.FromDateTime(_lastSnapshot?.RefreshedAt.LocalDateTime ?? DateTime.Today);
+    private DateOnly RequestToday => DateOnly.FromDateTime(_lastSnapshot?.RefreshedAt.DateTime ?? DateTime.Today);
 
     private bool SetRequestChoice(ref string? field, RequestChoice? choice)
     {
@@ -195,6 +246,8 @@ public sealed partial class MainViewModel
         try
         {
             List<RequestChoice> dates = [
+                new("currentMonth", IsEnglish ? "This month" : "本月"),
+                new("previousMonth", IsEnglish ? "Last month" : "上月"),
                 new(null, IsEnglish ? "All dates" : "全部日期"),
                 new("today", IsEnglish ? "Today" : "今天"),
                 new("week", IsEnglish ? "Last 7 days" : "最近 7 天"),
@@ -207,7 +260,7 @@ public sealed partial class MainViewModel
             List<RequestChoice> sessions = [new(null, IsEnglish ? "All sessions" : "全部会话")];
             if (_requestOptions.HasUnlinked || _requestSessionKey == string.Empty)
                 sessions.Add(new(string.Empty, IsEnglish ? "Unlinked" : "未关联"));
-            sessions.AddRange(_requestOptions.SessionCodes.Select(code => new RequestChoice(code, _names?.GetValueOrDefault(code) is { } name ? $"{code} · {name}" : code)));
+            sessions.AddRange(_requestOptions.SessionCodes.Select(code => new RequestChoice(code, _lookup?.Names.GetValueOrDefault(code) is { } name ? $"{code} · {name}" : code)));
             if (!string.IsNullOrEmpty(_requestSessionKey) && sessions.All(c => c.Key != _requestSessionKey))
                 sessions.Add(new(_requestSessionKey, _requestSessionKey));
             RequestSessions = sessions;
@@ -217,8 +270,10 @@ public sealed partial class MainViewModel
                 .Select(model => new RequestChoice(model, model == "unknown" ? (IsEnglish ? "Unknown model" : "未知模型") : model))];
             OnPropertyChanged(nameof(RequestDates));
             OnPropertyChanged(nameof(RequestSessions));
+            OnPropertyChanged(nameof(NamesStatus));
             OnPropertyChanged(nameof(RequestModels));
             OnPropertyChanged(nameof(SelectedRequestDate));
+            OnPropertyChanged(nameof(RequestCostLabel));
             OnPropertyChanged(nameof(SelectedRequestSession));
             OnPropertyChanged(nameof(SelectedRequestModel));
             OnPropertyChanged(nameof(IsRequestDateCustom));
@@ -229,10 +284,13 @@ public sealed partial class MainViewModel
     private RequestFilter CurrentRequestFilter()
     {
         var today = RequestToday;
+        var monthStart = new DateOnly(today.Year, today.Month, 1);
         DateOnly? day = _requestDay is { } date ? DateOnly.FromDateTime(date) : null;
         (DateOnly? start, DateOnly? end) = _requestDateKey switch
         {
             "day" => (day, day),
+            "currentMonth" => (monthStart, today),
+            "previousMonth" => (monthStart.AddMonths(-1), monthStart.AddDays(-1)),
             "range" => (_linkStart, _linkEnd),
             "today" => (today, today),
             "week" => (today.AddDays(-6), today),
@@ -245,7 +303,7 @@ public sealed partial class MainViewModel
     public void OpenRequestsFor(DateOnly? start, DateOnly? end, string? model = null)
     {
         (_linkStart, _linkEnd) = (start, end);
-        _requestDateKey = start.HasValue && end.HasValue ? "range" : null;
+        _requestDateKey = start.HasValue && end.HasValue ? "range" : "currentMonth";
         _requestModelKey = model;
         _requestSessionKey = null;
         RebuildRequestChoices();
@@ -289,6 +347,7 @@ public sealed partial class MainViewModel
 
     private void OnRequestLanguageChanged()
     {
+        BuildConversations();
         RefreshSessionLabels();
         OnPropertyChanged(nameof(SortText));
         SetRequestAnalysisMetrics(_analysisMetrics);
@@ -298,14 +357,45 @@ public sealed partial class MainViewModel
     }
 
     private Task? RequestOperationsTask => _requestOperationsTask;
-    private void CancelRequestOperations() => _requestRead?.Cancel();
+    private void CancelRequestOperations()
+    {
+        _requestRead?.Cancel();
+        _branches?.Cancel();
+        _branches?.Dispose();
+        _branches = null;
+    }
+
+    private void BuildConversations()
+    {
+        _branches?.Cancel();
+        _branches?.Dispose();
+        _branches = new();
+        var token = _branches.Token;
+        var scope = CurrentRequestFilter();
+        void Load(RequestTurnViewModel turn)
+        {
+            if (token.IsCancellationRequested || _shutdownStarted) return;
+            var filter = scope with { SessionCode = turn.Session, TurnKey = turn.Key };
+            TrackRead(turn.ReadAsync(cursor => _dashboardService.QueryRequestsAsync(filter, cursor,
+                cancellationToken: token), token));
+        }
+        Conversations = RequestSessionViewModel.Order(_groups, _ascending)
+            .Select(group => new RequestSessionViewModel(group, IsEnglish, _ascending, Load)).ToArray();
+        foreach (var conversation in Conversations)
+            conversation.SetTitle(_lookup?.Names.GetValueOrDefault(conversation.Code));
+        if (Conversations.Count > 0) Conversations[0].Expanded = true;
+        OnPropertyChanged(nameof(Conversations));
+    }
 
     private void StartRequestRead(bool append = false)
     {
         if (_shutdownStarted || append && (_requestNext is null || _requestRead is not null)) return;
-        CancelRequestOperations();
         if (!append)
         {
+            CancelRequestOperations();
+            _groups = [];
+            Conversations = [];
+            OnPropertyChanged(nameof(Conversations));
             OnPropertyChanged(nameof(HasRequestFilters));
             UpdateTotals(null);
             _requestNext = null;
@@ -357,7 +447,12 @@ public sealed partial class MainViewModel
             }
             var page = await _dashboardService.QueryRequestsAsync(filter, cursor, cancellationToken: token);
             token.ThrowIfCancellationRequested();
-            if (cursor is null) UpdateTotals(page.Totals);
+            if (cursor is null)
+            {
+                _groups = page.Sessions;
+                BuildConversations();
+                UpdateTotals(page.Totals);
+            }
             foreach (var item in page.Rows)
             {
                 _requestValues.Add(item);
