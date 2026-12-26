@@ -15,15 +15,17 @@
             <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
         </Style>
     </UserControl.Resources>
-    <StackPanel x:Name="WeeklyQuotaSection" Margin="20,14,18,0">
-        <DockPanel Margin="4,0,4,17">
+    <StackPanel x:Name="WeeklyQuotaSection" Margin="20,10,20,0">
+        <DockPanel Margin="0,0,0,10">
             <TextBlock DockPanel.Dock="Right" Text="{Binding Forecast.Elapsed}" Style="{StaticResource DataLabel}"
-                       Foreground="{DynamicResource MutedBrush}" FontSize="15" HorizontalAlignment="Right">
+                       Foreground="{DynamicResource MutedBrush}" FontSize="14" HorizontalAlignment="Right">
                 <ui:MetricHint.Text><MultiBinding StringFormat="{}{0} · {1}"><Binding Path="WeekElapsedText" /><Binding Path="WeekElapsedHelp" /></MultiBinding></ui:MetricHint.Text>
             </TextBlock>
             <WrapPanel>
-                <TextBlock x:Name="WeeklyQuotaTitle" Text="{DynamicResource LocQuotaTitle}" Style="{StaticResource PageTitle}" FontSize="27" />
-                <TextBlock Text="{Binding PlanDisplay}" Foreground="{DynamicResource MutedBrush}" FontSize="18" Margin="12,4,0,0" VerticalAlignment="Center" />
+                <TextBlock x:Name="WeeklyQuotaTitle" Text="{DynamicResource LocQuotaTitle}" Style="{StaticResource PageTitle}" />
+                <Border Margin="10,2,0,0" Padding="8,2" CornerRadius="6" Background="{DynamicResource AccentFaintBrush}" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding PlanDisplay}" Foreground="{DynamicResource IndigoBrush}" FontSize="13" FontWeight="SemiBold" />
+                </Border>
             </WrapPanel>
         </DockPanel>
         <Border Background="{DynamicResource WarningPanelBrush}" BorderBrush="{DynamicResource WarningBorderBrush}" BorderThickness="1"
@@ -48,21 +50,34 @@
                                    FontSize="66" FontWeight="Bold" LineStackingStrategy="BlockLineHeight" LineHeight="78"
                                    HorizontalAlignment="Center" ui:MetricHint.Text="{Binding WeeklyUsedText}"
                                    AutomationProperties.Name="{Binding WeeklyRemainingText}" />
-                        <TextBlock Text="{DynamicResource LocQuotaLeft}" FontSize="21" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                        <TextBlock Text="{DynamicResource LocQuotaLeft}" FontSize="19" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" />
                     </StackPanel>
                 </controls:QuotaRing>
-                <TextBlock x:Name="WeeklyUsedValue" FontSize="19" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,2,0,0">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-                            <Setter Property="Text" Value="{Binding Used, ElementName=Ring, StringFormat='已用  {0}'}" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsEnglish}" Value="True">
-                                    <Setter Property="Text" Value="{Binding Used, ElementName=Ring, StringFormat='{}{0} used'}" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
+                <StackPanel HorizontalAlignment="Center" Margin="0,2,0,0" Focusable="{Binding Forecast.HasComparison}"
+                            FocusVisualStyle="{StaticResource KeyboardFocusVisual}" ui:MetricHint.Text="{Binding Forecast.ComparisonHelp}"
+                            AutomationProperties.Name="{Binding Forecast.ComparisonHelp}">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <TextBlock x:Name="WeeklyUsedValue" FontSize="17" FontWeight="SemiBold">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                    <Setter Property="Text" Value="{Binding Used, ElementName=Ring, StringFormat='已用  {0}'}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsEnglish}" Value="True">
+                                            <Setter Property="Text" Value="{Binding Used, ElementName=Ring, StringFormat='{}{0} used'}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Text="{Binding Forecast.TimeProgress, StringFormat='·  {0}'}" FontSize="14" Margin="9,0,0,0"
+                                   Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"
+                                   Visibility="{Binding Forecast.HasComparison, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+                    <controls:WeeklyPaceBar x:Name="WeeklyComparison" Width="200" Height="10" Compact="True" Margin="0,1,0,0"
+                                            UsedPercent="{Binding PaceUsedPercent}" ElapsedPercent="{Binding Forecast.ElapsedPercent}"
+                                            Track="{DynamicResource ProgressTrackBrush}" Consumed="{DynamicResource IndigoBrush}"
+                                            Marker="{DynamicResource InkBrush}" Visibility="{Binding Forecast.HasComparison, Converter={StaticResource BoolToVisibility}}" />
+                </StackPanel>
             </StackPanel>
             <Border BorderBrush="{DynamicResource LineBrush}" VerticalAlignment="Center">
                 <Border.Style>
@@ -78,12 +93,12 @@
                 <StackPanel x:Name="ForecastPanel">
                     <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{Binding Forecast.Headline}" Style="{StaticResource DataLabel}" FontSize="28" FontWeight="SemiBold"
+                            <TextBlock Text="{Binding Forecast.Headline}" Style="{StaticResource DataLabel}" FontSize="25" FontWeight="SemiBold"
                                        ui:MetricHint.Text="{Binding ProjectedUseHelp}" Margin="0,5,12,0" />
                             <TextBlock Text="{Binding Forecast.Value}" FontSize="48" FontWeight="Bold" VerticalAlignment="Center" />
                         </StackPanel>
                     </Viewbox>
-                    <TextBlock TextWrapping="Wrap" FontSize="18" Margin="0,0,0,20">
+                    <TextBlock TextWrapping="Wrap" FontSize="16" Margin="0,0,0,20">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
                                 <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
@@ -115,16 +130,16 @@
                     </controls:QuotaTimeline>
                     <TextBlock x:Name="WeeklyResetText" Text="{Binding WeeklyResetText}" Style="{StaticResource MetricCaption}"
                                Visibility="{Binding Forecast.ShowResetFallback, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,10" />
-                    <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,15,0,6">
+                    <Border Background="{DynamicResource InsetBrush}" CornerRadius="10" Padding="0,10">
                         <Grid>
                             <Border Width="1" Background="{DynamicResource LineBrush}" />
                             <UniformGrid Columns="2">
                     <WrapPanel HorizontalAlignment="Center">
-                        <TextBlock Text="{DynamicResource LocDailyAverage}" Style="{StaticResource MetricCaption}" FontSize="15" Margin="0,0,8,0" />
+                        <TextBlock Text="{DynamicResource LocDailyAverage}" Style="{StaticResource MetricCaption}" Foreground="{DynamicResource MutedBrush}" Margin="0,0,8,0" />
                         <TextBlock Text="{Binding Forecast.Average}" Style="{StaticResource MetricValue}" FontSize="18" />
                     </WrapPanel>
                     <WrapPanel HorizontalAlignment="Center">
-                        <TextBlock Text="{DynamicResource LocDailyBudget}" Style="{StaticResource MetricCaption}" FontSize="15" Margin="0,0,8,0" />
+                        <TextBlock Text="{DynamicResource LocDailyBudget}" Style="{StaticResource MetricCaption}" Foreground="{DynamicResource MutedBrush}" Margin="0,0,8,0" />
                         <TextBlock Text="{Binding Forecast.Budget}" Style="{StaticResource MetricValue}" FontSize="18" />
                     </WrapPanel>
                             </UniformGrid>
@@ -139,6 +154,6 @@
                         <TextBlock Text="{Binding GeneralFiveReset}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" /></WrapPanel>
                     <ProgressBar Style="{StaticResource FlatProgressBar}" Value="{Binding GeneralFiveRemainingPercent, Mode=OneWay}" Maximum="100" Margin="0,6,0,0" />
                 </StackPanel>
-        <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,14,0,0" />
+        <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,11,0,0" />
     </StackPanel>
 </UserControl>

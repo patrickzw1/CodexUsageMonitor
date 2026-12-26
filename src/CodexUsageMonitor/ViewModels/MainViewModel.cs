@@ -380,6 +380,12 @@ public sealed partial class MainViewModel : ObservableObject
     public string Warning { get => _warning; private set { SetProperty(ref _warning, value); OnPropertyChanged(nameof(HasWarning)); } }
     public bool HasWarning => !string.IsNullOrWhiteSpace(Warning);
     public double WeeklyRemaining { get => _weeklyRemaining; private set => SetProperty(ref _weeklyRemaining, value); }
+    public TrayWeeklyQuota TrayQuota { get; private set; } = TrayWeeklyQuota.Create(null, false, default);
+    internal void UpdateTrayQuota()
+    {
+        TrayQuota = TrayWeeklyQuota.Create(_lastSnapshot, IsEnglish, DateTimeOffset.Now);
+        OnPropertyChanged(nameof(TrayQuota));
+    }
     public string WeeklyRemainingText { get => _weeklyRemainingText; private set => SetProperty(ref _weeklyRemainingText, value); }
     public string WeeklyResetText { get => _weeklyResetText; private set => SetProperty(ref _weeklyResetText, value); }
     public bool GeneralFiveHourVisible { get => _generalFiveHourVisible; private set => SetProperty(ref _generalFiveHourVisible, value); }
@@ -423,6 +429,7 @@ public sealed partial class MainViewModel : ObservableObject
     public double ResetTimelinePercent { get => _resetTimelinePercent; private set => SetProperty(ref _resetTimelinePercent, value); }
     public string OfficialMonthTokens { get => _officialMonthTokens; private set => SetProperty(ref _officialMonthTokens, value); }
     public string OfficialTodayText { get; private set; } = "—";
+    public bool HasOfficialToday { get; private set; }
     public OverviewForecast Forecast { get; private set; } = new();
     public IReadOnlyList<OverviewDay> MonthChart { get; private set; } = [];
     public IEnumerable<OverviewDay> OfficialDaysNewestFirst => MonthChart.Reverse();
@@ -1037,9 +1044,15 @@ public sealed partial class MainViewModel : ObservableObject
     {
         DismissRequestNames();
         if (enforceCooldown && _lastRefreshCompletedAt is { } lastRefresh
-            && DateTimeOffset.Now - lastRefresh < RefreshCooldown)
+            && DateTimeOffset.Now < lastRefresh + RefreshCooldown)
         {
-            SyncText = IsEnglish ? $"Up to date · {lastRefresh:HH:mm}" : $"已是最新 · {lastRefresh:HH:mm}";
+            var retryAt = (lastRefresh + RefreshCooldown).ToLocalTime();
+            var status = HasWarning || _lastSnapshot?.Freshness.HasInvalidDailyRows == true
+                ? IsEnglish ? "Partial · " : "部分异常 · "
+                : _lastSnapshot is { IsOfficialUsageStale: true } or { IsQuotaStale: true }
+                    ? IsEnglish ? "Cached · " : "含缓存 · "
+                    : "";
+            SyncText = status + (IsEnglish ? $"Refresh at {retryAt:HH:mm:ss}" : $"{retryAt:HH:mm:ss} 可刷新");
             return;
         }
 
@@ -1081,6 +1094,9 @@ public sealed partial class MainViewModel : ObservableObject
     private void Apply(DashboardSnapshot snapshot)
     {
         _lastSnapshot = snapshot;
+        UpdateTrayQuota();
+        OnPropertyChanged(nameof(AccountMetrics));
+        OnPropertyChanged(nameof(AccountSummaryStatus));
         OnRequestSnapshotApplied(snapshot);
         var planType = snapshot.Account?.PlanType ?? snapshot.Quota?.General?.PlanType;
         PlanDisplay = PlanCapabilities.DisplayName(planType);
@@ -1427,6 +1443,7 @@ public sealed partial class MainViewModel : ObservableObject
         var fresh = snapshot.Freshness;
         var byDate = month.ToDictionary(day => day.Date);
         var current = byDate.GetValueOrDefault(today);
+        HasOfficialToday = current is not null;
         string DateLabel(DateOnly date) => IsEnglish ? date.ToString("MMM d", EnglishCulture) : $"{date:M月d日}";
         var missing = IsEnglish ? "Not returned" : "未返回";
         var failed = IsEnglish ? "Fetch failed" : "获取失败";
@@ -1458,6 +1475,7 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(OfficialDaysNewestFirst));
         OfficialReturnedText = IsEnglish ? $"{month.Length} days" : $"{month.Length} 天";
         OnPropertyChanged(nameof(OfficialTodayText));
+        OnPropertyChanged(nameof(HasOfficialToday));
         OnPropertyChanged(nameof(OfficialReturnedText));
         ApplyHistorySnapshot(snapshot, today);
     }
@@ -1874,6 +1892,40 @@ public sealed partial class MainViewModel : ObservableObject
         HistoryLocalPricingStatus = FormatPricingStatus(usage, _lastSnapshot?.Pricing);
     }
 
+    public IReadOnlyList<AccountMetric> AccountMetrics
+    {
+        get
+        {
+            var usage = _lastSnapshot?.OfficialUsage;
+            AccountMetric Tokens(string label, long? count) => count is >= 0
+                ? new(label, FormatOfficialTokens(count.Value), $"{count:N0} {(IsEnglish ? "tokens" : "Token")}") : new(label, "—", "—");
+            AccountMetric Days(string label, int? count)
+            {
+                var text = count is not >= 0 ? "—" : IsEnglish ? $"{count:N0} {(count == 1 ? "day" : "days")}" : $"{count:N0} 天";
+                return new(label, text, text);
+            }
+            return [
+                Tokens(IsEnglish ? "Lifetime tokens" : "累计 Token", usage?.LifetimeTokens),
+                Tokens(IsEnglish ? "Peak daily tokens" : "单日峰值 Token", usage?.PeakDailyTokens),
+                Days(IsEnglish ? "Current streak" : "当前连续使用", usage?.CurrentStreakDays),
+                Days(IsEnglish ? "Longest streak" : "最长连续使用", usage?.LongestStreakDays)
+            ];
+        }
+    }
+
+    public string AccountSummaryStatus
+    {
+        get
+        {
+            var freshness = _lastSnapshot?.Freshness;
+            var updated = freshness?.UsageSummaryUpdatedAt?.ToLocalTime();
+            var cached = freshness?.IsUsageSummaryStale == true;
+            if (updated is null && !cached) return "";
+            var source = cached ? IsEnglish ? "Cached" : "缓存" : IsEnglish ? "Updated" : "更新于";
+            return updated.HasValue ? $"{source} {updated:yyyy/MM/dd HH:mm}" : source;
+        }
+    }
+
     public string HistoryReturnedLabel { get; private set; } = "—";
     public string AnalysisTodaySampleNote { get; private set; } = string.Empty;
     public string AnalysisTodaySampleHelp { get; private set; } = string.Empty;
@@ -2244,6 +2296,8 @@ public sealed partial class MainViewModel : ObservableObject
         }
         else
         {
+            UpdateTrayQuota();
+            OnPropertyChanged(nameof(AccountMetrics));
             SyncText = IsEnglish ? "Waiting to sync" : "等待同步";
             WeeklyRemainingText = IsEnglish ? "Unavailable" : "不可用";
             WeeklyResetText = IsEnglish ? "Not returned by the service" : "服务端未返回";

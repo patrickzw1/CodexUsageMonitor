@@ -3,12 +3,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:CodexUsageMonitor"
              xmlns:controls="clr-namespace:CodexUsageMonitor.Controls">
     <UserControl.Resources>
-        <Style x:Key="SummaryCard" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource InnerCardBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource InnerCardBorderBrush}" />
-            <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="12" />
-            <Setter Property="Padding" Value="18,10,18,12" />
-        </Style>
         <Style x:Key="CardDisclosure" TargetType="ToggleButton">
             <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
             <Setter Property="FontSize" Value="13" />
@@ -20,7 +14,7 @@
                         <Border x:Name="Hit" Background="Transparent" Padding="5,6" CornerRadius="5">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" />
-                                <TextBlock x:Name="Chevron" Text="›" Foreground="{TemplateBinding Foreground}" Margin="6,0,0,0" RenderTransformOrigin=".5,.5" />
+                                <Path x:Name="Chevron" Style="{StaticResource CardChevron}" />
                             </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -42,29 +36,44 @@
             </Style.Triggers>
         </Style>
     </UserControl.Resources>
-    <StackPanel Margin="18,16,18,10">
-        <controls:ResponsiveColumns FirstShare="0.5" Breakpoint="728" Gap="18">
-            <Border x:Name="OfficialCard" Style="{StaticResource SummaryCard}" Visibility="{Binding IsOverviewVisible, Converter={StaticResource BoolToVisibility}}">
+    <StackPanel Margin="20,14,20,12">
+        <controls:ResponsiveColumns FirstShare="0.5" Breakpoint="728" Gap="14">
+            <Border x:Name="OfficialCard" Style="{StaticResource UsageCard}" Visibility="{Binding IsOverviewVisible, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel>
                     <DockPanel>
                         <ToggleButton x:Name="DailyToggle" DockPanel.Dock="Right" IsChecked="{Binding IsOfficialDaysExpanded, Mode=TwoWay}"
                                       Style="{StaticResource CardDisclosure}" Content="{DynamicResource LocDailyLink}" />
-                        <Path Width="18" Height="20" Stretch="Fill" Data="M1,17 V10 M8,17 V5 M16,17 V1" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2.5" Margin="3,0,13,0" />
+                        <Path Width="18" Height="17" Stretch="Uniform" Data="M1,17 V10 M8,17 V5 M16,17 V1" Stroke="{DynamicResource IndigoBrush}" StrokeThickness="1.8" Margin="1,0,10,0" />
                         <Button HorizontalAlignment="Left" Style="{StaticResource DataLink}" Padding="0" Command="{Binding ShowAnalysisCommand}"
                                 ToolTip="{DynamicResource LocAnalysis}" AutomationProperties.Name="{DynamicResource LocAnalysis}">
-                            <TextBlock Text="{DynamicResource LocOfficialUsage}" Foreground="{DynamicResource InkBrush}" FontSize="19" FontWeight="SemiBold" />
+                            <TextBlock Text="{DynamicResource LocOfficialUsage}" Style="{StaticResource UsageHeading}" />
                         </Button>
                     </DockPanel>
-                    <Grid Margin="6,10,0,8">
+                    <Grid Margin="1,10,0,8">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                         <StackPanel Margin="0,0,10,0">
-                            <TextBlock Text="{DynamicResource LocMonthToken}" Style="{StaticResource DataLabel}" ui:MetricHint.Text="{Binding OfficialMonthStatus}" />
+                            <TextBlock Text="{DynamicResource LocMonthToken}" Style="{StaticResource SecondaryLabel}" FontSize="13" ui:MetricHint.Text="{Binding OfficialMonthStatus}" />
                             <Viewbox HorizontalAlignment="Left" StretchDirection="DownOnly"><TextBlock Text="{Binding OfficialMonthTokens}" Style="{StaticResource MetricValue}" /></Viewbox>
                         </StackPanel>
                         <Border Grid.Column="1" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,0,0,0" Padding="20,0,0,0">
                             <StackPanel>
-                                <TextBlock Text="{DynamicResource LocTodayToken}" Style="{StaticResource MetricCaption}" />
-                                <Viewbox HorizontalAlignment="Left" StretchDirection="DownOnly"><TextBlock Text="{Binding OfficialTodayText}" Style="{StaticResource MetricValue}" /></Viewbox>
+                                <TextBlock Text="{DynamicResource LocTodayToken}" Style="{StaticResource MetricCaption}" FontSize="13" Foreground="{DynamicResource MutedBrush}" />
+                                <Viewbox HorizontalAlignment="Left" StretchDirection="DownOnly">
+                                    <TextBlock x:Name="TodayValue" Text="{Binding OfficialTodayText}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource MetricValue}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasOfficialToday}" Value="False">
+                                                        <Setter Property="FontSize" Value="17" />
+                                                        <Setter Property="FontWeight" Value="Normal" />
+                                                        <Setter Property="Margin" Value="0,6,0,0" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Viewbox>
                             </StackPanel>
                         </Border>
                     </Grid>
@@ -87,7 +96,7 @@
                     </Border>
                 </StackPanel>
             </Border>
-            <Border Style="{StaticResource SummaryCard}">
+            <Border Style="{StaticResource UsageCard}">
                 <Grid>
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                     <DockPanel>
@@ -96,23 +105,23 @@
                         <Button Style="{StaticResource DataLink}" HorizontalAlignment="Left" Padding="0" Command="{Binding ShowResetDetailsCommand}"
                                 ToolTip="{DynamicResource LocResetDetails}" AutomationProperties.Name="{DynamicResource LocResetDetails}">
                             <StackPanel Orientation="Horizontal">
-                                <Path Width="26" Height="20" Margin="3,0,12,0" VerticalAlignment="Center" Stretch="Uniform"
+                                <Path Width="21" Height="18" Margin="1,0,10,0" VerticalAlignment="Center" Stretch="Uniform"
                                       Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" StrokeLineJoin="Round"
                                       Data="M2,1 L21,1 Q22,1 22,2 L22,6 Q18,8 22,10 L22,14 Q22,15 21,15 L2,15 Q1,15 1,14 L1,10 Q5,8 1,6 L1,2 Q1,1 2,1 Z" />
-                                <TextBlock Text="{DynamicResource LocResetCards}" Foreground="{DynamicResource InkBrush}" FontSize="19" FontWeight="SemiBold" />
+                                <TextBlock Text="{DynamicResource LocResetCards}" Style="{StaticResource UsageHeading}" />
                             </StackPanel>
                         </Button>
                     </DockPanel>
-                    <Grid Grid.Row="1" Margin="6,12,0,14" VerticalAlignment="Center">
+                    <Grid Grid.Row="1" Margin="1,10,0,12" VerticalAlignment="Center">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                         <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,0,8,0">
-                            <TextBlock Style="{StaticResource MetricValue}" FontSize="20" AutomationProperties.Name="{Binding ResetCreditCountText}">
-                                <Run Text="{Binding ResetCreditCountValueText, Mode=OneWay}" FontSize="42" FontWeight="Bold" /> <Run Text="{DynamicResource LocTimesAvailable}" />
+                            <TextBlock Style="{StaticResource MetricValue}" FontSize="17" AutomationProperties.Name="{Binding ResetCreditCountText}">
+                                <Run Text="{Binding ResetCreditCountValueText, Mode=OneWay}" FontSize="37" FontWeight="Bold" /> <Run Text="{DynamicResource LocTimesAvailable}" Foreground="{DynamicResource MutedBrush}" />
                             </TextBlock>
                         </Viewbox>
                         <Border Grid.Column="1" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,0,0,0" Padding="20,0,0,0">
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="{DynamicResource LocExpiryDate}" Style="{StaticResource DataLabel}" ui:MetricHint.Text="{Binding ResetNearestExpiry}" />
+                                <TextBlock Text="{DynamicResource LocExpiryDate}" Style="{StaticResource SecondaryLabel}" FontSize="13" ui:MetricHint.Text="{Binding ResetNearestExpiry}" />
                                 <TextBlock Text="{Binding NearestExpiryDate}" Style="{StaticResource MetricValue}" FontSize="22" />
                             </StackPanel>
                         </Border>

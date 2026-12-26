@@ -10,6 +10,7 @@ public sealed class CodexAppServerClient : ICodexAppServerClient
 {
     public const int MaxStdoutFrameChars = 1024 * 1024;
     public const int MaxStderrChars = 64 * 1024;
+    private const int MaxThreadPages = 20;
     private const int MaxResetDetailsAttempts = 3;
     private static readonly TimeSpan ResetDetailsRetryDelay = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(12);
@@ -45,7 +46,7 @@ public sealed class CodexAppServerClient : ICodexAppServerClient
         _snapshotTimeout = snapshotTimeout;
     }
 
-    private async Task InitializeAsync(IAppServerProcess process, BoundedTextLineReader stdout, CancellationToken token)
+    private async Task<JsonElement> InitializeAsync(IAppServerProcess process, BoundedTextLineReader stdout, CancellationToken token)
     {
         await WriteAsync(process, new
         {
@@ -57,8 +58,24 @@ public sealed class CodexAppServerClient : ICodexAppServerClient
                 capabilities = (object?)null
             }
         }, token);
-        await ReadResultAsync(process, stdout, 1, token);
+        var result = await ReadResultAsync(process, stdout, 1, token);
         await WriteAsync(process, new { method = "initialized", @params = (object?)null }, token);
+        return result;
+    }
+
+    // Older servers may silently ignore currentAccountOnly. Only the first product token
+    // identifies the server, and an unnamed client can produce "/version" here.
+    private static bool SupportsAccountFilter(JsonElement handshake)
+    {
+        if (handshake.ValueKind != JsonValueKind.Object ||
+            !handshake.TryGetProperty("userAgent", out var agent) || agent.ValueKind != JsonValueKind.String) return false;
+        var product = agent.GetString().AsSpan().TrimStart();
+        var end = product.IndexOfAny(" \t\r\n");
+        if (end >= 0) product = product[..end];
+        var slash = product.IndexOf('/');
+        return slash >= 0 && product.Length <= 128 &&
+            SemanticVersion.TryParse(product[(slash + 1)..].ToString(), out var version) &&
+            SemanticVersion.TryParse("0.167.0-alpha.4.1", out var minimum) && version.CompareTo(minimum) >= 0;
     }
 
     private static async Task StopAsync(IAppServerProcess process, CancellationTokenSource stderrCancellation, Task<string>? stderrTask)
@@ -95,66 +112,117 @@ public sealed class CodexAppServerClient : ICodexAppServerClient
     {
         cancellationToken.ThrowIfCancellationRequested();
         var names = new Dictionary<string, string>();
-        if (_locator.Locate() is not { } executable) return SessionNameLookup.Unavailable;
+        var hasThreads = false;
         var status = NameReadStatus.Complete;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(_requestTimeout);
         using var stderrCancellation = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
-        var process = _processFactory.Start(executable);
+        IAppServerProcess? process = null;
         Task<string>? stderr = null;
         try
         {
-            stderr = ReadBoundedTextAsync(process.StandardError, MaxStderrChars, stderrCancellation.Token);
+            if (_locator.LocateForThreadNames() is not { } executable) return SessionNameLookup.Unavailable;
+            deadline.Token.ThrowIfCancellationRequested();
+            process = _processFactory.Start(executable);
+            stderr = ReadBoundedTextAsync(process.StandardError, 0, stderrCancellation.Token);
             var stdout = new BoundedTextLineReader(process.StandardOutput, MaxStdoutFrameChars);
-            await InitializeAsync(process, stdout, deadline.Token);
+            var handshake = await InitializeAsync(process, stdout, deadline.Token);
+            if (!SupportsAccountFilter(handshake))
+                return new(names, NameReadStatus.UpdateRequired);
             var requestId = 1;
+            var basicParameters = false;
+            async Task<JsonElement> ListAsync(bool archived, string? cursor)
+            {
+                deadline.Token.ThrowIfCancellationRequested();
+                var parameters = new Dictionary<string, object?>
+                {
+                    ["limit"] = 50, ["archived"] = archived, ["cursor"] = cursor,
+                    ["useStateDbOnly"] = true, ["currentAccountOnly"] = true,
+                    ["sourceKinds"] = new[] { "cli", "vscode", "appServer", "exec", "subAgent" }
+                };
+                if (!basicParameters)
+                {
+                    parameters["sortKey"] = "updated_at";
+                    parameters["modelProviders"] = Array.Empty<string>();
+                    parameters["sourceKinds"] = new[] { "cli", "vscode", "exec", "appServer", "subAgent",
+                        "subAgentReview", "subAgentCompact", "subAgentThreadSpawn", "subAgentOther", "unknown" };
+                }
+                await WriteAsync(process, new { id = ++requestId, method = "thread/list", @params = parameters }, deadline.Token);
+                return await ReadResultAsync(process, stdout, requestId, deadline.Token);
+            }
+
             foreach (var archived in new[] { false, true })
             {
-                string? cursor = null;
-                for (var page = 0; page < 20; page++)
+                try
                 {
-                    deadline.Token.ThrowIfCancellationRequested();
-                    await WriteAsync(process, new
+                    var seen = new HashSet<string>(StringComparer.Ordinal);
+                    string? cursor = null;
+                    for (var page = 1; page <= MaxThreadPages; page++)
                     {
-                        id = ++requestId,
-                        method = "thread/list",
-                        @params = new
+                        JsonElement result;
+                        try
                         {
-                            limit = 50, archived, cursor, useStateDbOnly = true, currentAccountOnly = true,
-                            sourceKinds = new[] { "cli", "vscode", "appServer", "exec", "subAgent" }
+                            result = await ListAsync(archived, cursor);
                         }
-                    }, deadline.Token);
-                    var result = await ReadResultAsync(process, stdout, requestId, deadline.Token);
-                    foreach (var thread in result.GetProperty("data").EnumerateArray())
-                    {
-                        if (!thread.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String ||
-                            !thread.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String ||
-                            RolloutParser.SessionHash(id.GetString()) is not { } hash) continue;
-                        var title = name.GetString()!.Trim().ReplaceLineEndings(" ");
-                        if (title.Length > 0) names.TryAdd(hash, title);
+                        catch (InvalidParametersException) when (!basicParameters && cursor is null)
+                        {
+                            // Never reuse a cursor under a different sort order or remove privacy filters.
+                            basicParameters = true;
+                            result = await ListAsync(archived, null);
+                        }
+                        if (result.ValueKind != JsonValueKind.Object || !result.TryGetProperty("data", out var data) ||
+                            data.ValueKind != JsonValueKind.Array) throw new JsonException();
+                        hasThreads |= data.GetArrayLength() != 0;
+                        foreach (var thread in data.EnumerateArray()) AddThreadName(thread, names);
+                        if (!result.TryGetProperty("nextCursor", out var next) || string.IsNullOrEmpty(cursor = next.GetString())) break;
+                        if (page == MaxThreadPages || !seen.Add(cursor))
+                        {
+                            if (status == NameReadStatus.Complete) status = NameReadStatus.Truncated;
+                            break;
+                        }
                     }
-                    if (!result.TryGetProperty("nextCursor", out var next) || next.ValueKind != JsonValueKind.String ||
-                        string.IsNullOrEmpty(next.GetString())) break;
-                    if (page == 19 || cursor == next.GetString())
-                    {
-                        status = NameReadStatus.Truncated;
-                        break;
-                    }
-                    cursor = next.GetString();
+                }
+                catch (Exception error) when (error is InvalidOperationException or JsonException &&
+                    !deadline.IsCancellationRequested && !process.HasExited)
+                {
+                    // A bad list response does not invalidate the other index or the already read names.
+                    status = NameReadStatus.Failed;
                 }
             }
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested)
         {
-            status = deadline.IsCancellationRequested ? NameReadStatus.TimedOut : NameReadStatus.Failed;
+            status = deadline.IsCancellationRequested || error is TimeoutException
+                ? NameReadStatus.TimedOut : NameReadStatus.Failed;
         }
         finally
         {
-            await StopAsync(process, stderrCancellation, stderr);
+            if (process is not null) await StopAsync(process, stderrCancellation, stderr);
         }
         cancellationToken.ThrowIfCancellationRequested();
-        return new(names, names.Count == 0 && status == NameReadStatus.Complete ? NameReadStatus.NoTitles : status);
+        if (names.Count == 0 && status == NameReadStatus.Complete)
+            status = hasThreads ? NameReadStatus.NoTitles : NameReadStatus.NoVisibleThreads;
+        return new(names, status);
     }
+
+    private static void AddThreadName(JsonElement thread, Dictionary<string, string> names)
+    {
+        if (thread.ValueKind != JsonValueKind.Object ||
+            !thread.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String ||
+            !thread.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String) return;
+        try
+        {
+            if (RolloutParser.SessionHash(id.GetString()) is not { } hash) return;
+            var title = name.GetString()!.Trim().ReplaceLineEndings(" ");
+            if (title.Length > 0) names.TryAdd(hash, title);
+        }
+        catch (InvalidOperationException)
+        {
+            // A malformed Unicode escape affects this row only.
+        }
+    }
+
+    private sealed class InvalidParametersException(string message) : InvalidOperationException(message);
 
     public async Task<AppServerSnapshot> ReadSnapshotAsync(CancellationToken cancellationToken = default)
     {
@@ -356,15 +424,20 @@ public sealed class CodexAppServerClient : ICodexAppServerClient
 
                 using var document = JsonDocument.Parse(line, new JsonDocumentOptions { MaxDepth = 64 });
                 var root = document.RootElement;
-                if (!root.TryGetProperty("id", out var id) || !id.TryGetInt32(out var idValue) || idValue != expectedId)
+                if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("id", out var id) ||
+                    id.ValueKind != JsonValueKind.Number || !id.TryGetInt32(out var idValue) || idValue != expectedId)
                 {
                     continue;
                 }
 
                 if (root.TryGetProperty("error", out var error))
                 {
-                    var message = error.TryGetProperty("message", out var text) ? text.GetString() : "app-server 请求失败";
-                    throw new InvalidOperationException(message ?? "app-server 请求失败");
+                    var message = error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var text) &&
+                        text.ValueKind == JsonValueKind.String ? text.GetString()! : "app-server 请求失败";
+                    if (error.ValueKind == JsonValueKind.Object && error.TryGetProperty("code", out var code) &&
+                        code.ValueKind == JsonValueKind.Number && code.TryGetInt32(out var value) && value == -32602)
+                        throw new InvalidParametersException(message);
+                    throw new InvalidOperationException(message);
                 }
 
                 if (!root.TryGetProperty("result", out var result))

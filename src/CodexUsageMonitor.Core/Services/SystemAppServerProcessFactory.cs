@@ -1,11 +1,13 @@
 using System.Diagnostics;
+using System.Text;
 
 namespace CodexUsageMonitor.Core.Services;
 
 public sealed class SystemAppServerProcessFactory : IAppServerProcessFactory
 {
-    public IAppServerProcess Start(string executable)
+    internal static ProcessStartInfo CreateStartInfo(string executable)
     {
+        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         var startInfo = new ProcessStartInfo
         {
             FileName = executable,
@@ -13,12 +15,19 @@ public sealed class SystemAppServerProcessFactory : IAppServerProcessFactory
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            StandardInputEncoding = utf8,
+            StandardOutputEncoding = utf8,
+            StandardErrorEncoding = utf8,
             CreateNoWindow = true
         };
         startInfo.ArgumentList.Add("app-server");
         startInfo.ArgumentList.Add("--stdio");
+        return startInfo;
+    }
 
-        var process = new Process { StartInfo = startInfo };
+    public IAppServerProcess Start(string executable)
+    {
+        var process = new Process { StartInfo = CreateStartInfo(executable) };
         if (!process.Start())
         {
             process.Dispose();

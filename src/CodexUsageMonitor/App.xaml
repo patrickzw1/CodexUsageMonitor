@@ -171,7 +171,7 @@
         </Style>
 
         <Style x:Key="PageTitle" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-            <Setter Property="FontSize" Value="30" />
+            <Setter Property="FontSize" Value="25" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
@@ -195,6 +195,30 @@
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="{StaticResource CardCornerRadius}" />
             <Setter Property="Padding" Value="18" />
+        </Style>
+        <Style x:Key="UsageCard" TargetType="Border" BasedOn="{StaticResource GlassCard}">
+            <Setter Property="Background" Value="{DynamicResource InnerCardBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource InnerCardBorderBrush}" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="16,11,16,12" />
+        </Style>
+        <Style x:Key="UsageHeading" TargetType="TextBlock" BasedOn="{StaticResource SectionHeader}">
+            <Setter Property="FontSize" Value="17" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0" />
+        </Style>
+        <Style x:Key="CardChevron" TargetType="Path">
+            <Setter Property="Data" Value="M1,1 L5,5 1,9" />
+            <Setter Property="Width" Value="7" />
+            <Setter Property="Height" Value="10" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Stroke" Value="{DynamicResource IndigoBrush}" />
+            <Setter Property="StrokeThickness" Value="1.5" />
+            <Setter Property="StrokeLineJoin" Value="Round" />
+            <Setter Property="StrokeStartLineCap" Value="Round" />
+            <Setter Property="StrokeEndLineCap" Value="Round" />
+            <Setter Property="Margin" Value="7,1,0,0" />
+            <Setter Property="RenderTransformOrigin" Value=".5,.5" />
         </Style>
 
         <Style x:Key="KeyboardFocusVisual" TargetType="Control">
@@ -643,11 +667,43 @@
         </Style>
 
         <Style x:Key="RailTab" TargetType="ToggleButton" BasedOn="{StaticResource SegmentedTab}">
-            <Setter Property="MinHeight" Value="60" />
-            <Setter Property="Margin" Value="4,4" />
+            <Setter Property="Height" Value="64" />
+            <Setter Property="Margin" Value="4,3" />
             <Setter Property="FontSize" Value="12" />
-            <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
             <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Root" CornerRadius="9" Background="{TemplateBinding Background}">
+                            <Grid>
+                                <Border x:Name="Mark" HorizontalAlignment="Left" Width="3" Height="17" Margin="0,0,0,18" CornerRadius="2"
+                                        Background="{DynamicResource IndigoBrush}" Visibility="Collapsed" />
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource HoverBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource AccentFaintBrush}" />
+                                <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+                                <Setter Property="Foreground" Value="{DynamicResource IndigoBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource PressedBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource DisabledTextBrush}" />
+                                <Setter TargetName="Root" Property="Opacity" Value="{StaticResource ControlDisabledOpacity}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <Style x:Key="MetricCaption" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
             <Setter Property="FontSize" Value="14" />
@@ -658,6 +714,9 @@
             <Setter Property="Focusable" Value="True" />
             <Setter Property="KeyboardNavigation.IsTabStop" Value="True" />
             <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}" />
+        </Style>
+        <Style x:Key="SecondaryLabel" TargetType="TextBlock" BasedOn="{StaticResource DataLabel}">
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
         </Style>
         <Style x:Key="DataLink" TargetType="Button" BasedOn="{StaticResource ButtonTertiary}">
             <Setter Property="Foreground" Value="{DynamicResource IndigoBrush}" />
@@ -782,7 +841,7 @@
             <Setter Property="Padding" Value="9,5" />
             <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
             <Setter Property="Background" Value="{DynamicResource InsetBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource ButtonSecondaryBorderBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
             <Setter Property="BorderThickness" Value="{StaticResource ControlBorderThickness}" />
             <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}" />
             <Setter Property="ItemContainerStyle" Value="{StaticResource HistoryComboBoxItem}" />
@@ -791,11 +850,12 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="ComboBox">
                         <Grid>
-                            <ToggleButton x:Name="DropDownToggle" Focusable="False" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" ClickMode="Press">
+                            <ToggleButton x:Name="DropDownToggle" Focusable="False" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" ClickMode="Press"
+                                          Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}">
                                 <ToggleButton.Template>
                                     <ControlTemplate TargetType="ToggleButton">
-                                        <Border x:Name="Root" Background="{DynamicResource InsetBrush}" BorderBrush="{DynamicResource ButtonSecondaryBorderBrush}" BorderThickness="{StaticResource ControlBorderThickness}" CornerRadius="{StaticResource ControlCornerRadius}">
-                                            <Path Margin="0,0,12,0" HorizontalAlignment="Right" VerticalAlignment="Center" Data="M 0,0 L 4,4 L 8,0" Stroke="{DynamicResource InkBrush}" StrokeThickness="1.5" />
+                                        <Border x:Name="Root" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{StaticResource ControlBorderThickness}" CornerRadius="{StaticResource ControlCornerRadius}">
+                                            <Path Margin="0,0,12,0" HorizontalAlignment="Right" VerticalAlignment="Center" Data="M 0,0 L 4,4 L 8,0" Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.4" StrokeLineJoin="Round" />
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource HoverBrush}" /></Trigger>

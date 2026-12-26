@@ -1,5 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using CodexUsageMonitor.ViewModels;
 
 namespace CodexUsageMonitor.Views;
 
@@ -19,10 +22,118 @@ public partial class RequestsView : System.Windows.Controls.UserControl
     {
         InitializeComponent();
         _weights = Ledger.Columns.Select(column => column.Width.Value).ToArray();
+        DataContextChanged += (_, e) =>
+        {
+            if (e.OldValue is MainViewModel old)
+            {
+                old.RequestResultsReplacing -= KeepReadingPosition;
+                old.RequestFilterApplied -= ShowFirstPage;
+                old.SessionSortChanged -= ShowFirstSession;
+            }
+            if (e.NewValue is MainViewModel current)
+            {
+                current.RequestResultsReplacing += KeepReadingPosition;
+                current.RequestFilterApplied += ShowFirstPage;
+                current.SessionSortChanged += ShowFirstSession;
+            }
+        };
+    }
+
+    private void ShowFirstPage()
+    {
+        // Both modes share the filter. A hidden viewer applies its queued offset when it next lays out.
+        FindChild<ScrollViewer>(Ledger)?.ScrollToTop();
+        FindChild<ScrollViewer>(ConversationTree)?.ScrollToTop();
+    }
+
+    private void ShowFirstSession()
+    {
+        if (DataContext is not MainViewModel { Conversations.Count: > 0 } vm) return;
+        var order = vm.Conversations;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!ConversationTree.IsVisible || !ReferenceEquals(ConversationTree.ItemsSource, order)) return;
+            // A newly leading session can be taller than the viewport. Measure it before aligning its top.
+            ConversationTree.ScrollIntoView(order[0]);
+            ConversationTree.UpdateLayout();
+            FindChild<ScrollViewer>(ConversationTree)?.ScrollToTop();
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void KeepReadingPosition(CancellationToken token, Task details)
+    {
+        ItemsControl list = ConversationTree.IsVisible ? ConversationTree : Ledger;
+        if (!list.IsVisible || FindChild<ScrollViewer>(list) is not { } scroll) return;
+        var offset = scroll.VerticalOffset;
+        var viewport = (UIElement?)FindChild<ScrollContentPresenter>(scroll) ?? list;
+        var anchor = list == ConversationTree ? FindChild<VirtualizingStackPanel>(list)?.Children
+            .OfType<ListBoxItem>().FirstOrDefault(item => item.TranslatePoint(default, viewport).Y + item.ActualHeight > 0) : null;
+        var code = (anchor?.DataContext as RequestSessionViewModel)?.Code;
+        var top = anchor?.TranslatePoint(default, viewport).Y ?? 0;
+        var refreshedOrder = (DataContext as MainViewModel)?.Conversations;
+        bool IsCurrent() => list.IsVisible && (list != ConversationTree || ReferenceEquals(list.ItemsSource, refreshedOrder));
+
+        // Replacing ItemsSource can change both the scroll offset and the ordering of sessions.
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!IsCurrent()) return;
+            if (code is null || ConversationTree.Items.OfType<RequestSessionViewModel>().FirstOrDefault(c => c.Code == code) is not { } session)
+            {
+                scroll.ScrollToVerticalOffset(offset);
+                return;
+            }
+            // The virtualizing panel estimates unmeasured rows from the expanded row's height.
+            if (offset > 0)
+            {
+                scroll.ScrollToTop();
+                ConversationTree.UpdateLayout();
+            }
+            ConversationTree.ScrollIntoView(session);
+            ConversationTree.UpdateLayout();
+            Align(session);
+            ConversationTree.UpdateLayout();
+            if (!details.IsCompleted) _ = FinishAsync(session);
+        }, DispatcherPriority.Loaded, token);
+
+        void Align(RequestSessionViewModel session)
+        {
+            if (list.ItemContainerGenerator.ContainerFromItem(session) is ListBoxItem item)
+                scroll.ScrollToVerticalOffset(scroll.VerticalOffset + item.TranslatePoint(default, viewport).Y - top);
+        }
+
+        // A pending turn may be too short to reach the original position. Correct it once, unless the reader moved.
+        async Task FinishAsync(RequestSessionViewModel session)
+        {
+            await Dispatcher.Yield(DispatcherPriority.Loaded);
+            var moved = false;
+            void OnScroll(object sender, ScrollChangedEventArgs e)
+            {
+                if (e.OriginalSource == scroll && e.VerticalChange != 0 && e.ExtentHeightChange == 0 && e.ViewportHeightChange == 0)
+                    moved = true;
+            }
+            scroll.ScrollChanged += OnScroll;
+            try { await details.WaitAsync(token); }
+            catch (OperationCanceledException) { return; }
+            finally { scroll.ScrollChanged -= OnScroll; }
+            if (moved || token.IsCancellationRequested) return;
+            _ = Dispatcher.InvokeAsync(() =>
+            {
+                if (IsCurrent() && session.Expanded) Align(session);
+            }, DispatcherPriority.Loaded, token);
+        }
+    }
+
+    private static T? FindChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        if (parent is T match) return match;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            if (FindChild<T>(VisualTreeHelper.GetChild(parent, i)) is { } child) return child;
+        return null;
     }
 
     internal bool HasOpenInputPopup => IsVisible &&
-        (DateFilter.IsDropDownOpen || SessionFilter.IsDropDownOpen || ModelFilter.IsDropDownOpen || DayPicker.IsDropDownOpen);
+        (DateFilter.IsDropDownOpen || SessionFilter.IsDropDownOpen || ModelFilter.IsDropDownOpen ||
+         SessionSort.IsDropDownOpen || DayPicker.IsDropDownOpen);
 
     public static readonly DependencyProperty SummaryColumnsProperty =
         DependencyProperty.Register(nameof(SummaryColumns), typeof(int), typeof(RequestsView), new PropertyMetadata(4));
@@ -32,13 +143,18 @@ public partial class RequestsView : System.Windows.Controls.UserControl
     {
         if (DataContext is not ViewModels.MainViewModel model) return;
         model.ToggleRequestNames();
-        if (model.IsNameConfirmationPending) CancelNamesButton.Focus();
+        if (!model.IsNameConfirmationPending) return;
+        CancelNamesButton.Focus();
+        RequestHeader.UpdateLayout();
+        NameConfirmation.BringIntoView(new Rect(0, 0, NameConfirmation.ActualWidth,
+            Math.Min(NameConfirmation.ActualHeight, RequestHeader.ViewportHeight)));
     }
 
     private void CancelNames_Click(object sender, RoutedEventArgs e)
     {
         if (DataContext is ViewModels.MainViewModel model) model.DismissRequestNames();
         ShowNamesButton.Focus();
+        ShowNamesButton.BringIntoView();
         MetricHint.Dismiss(Dispatcher);
     }
 
@@ -46,6 +162,9 @@ public partial class RequestsView : System.Windows.Controls.UserControl
     {
         if (DataContext is ViewModels.MainViewModel model) model.ConfirmRequestNames();
         ShowNamesButton.Focus();
+        // Show the lookup status once at consent. A late result must not steal the reader's position.
+        RequestHeader.UpdateLayout();
+        RequestHeader.ScrollToBottom();
         MetricHint.Dismiss(Dispatcher);
     }
 
@@ -95,6 +214,8 @@ public partial class RequestsView : System.Windows.Controls.UserControl
 
     private void Ledger_SizeChanged(object sender, SizeChangedEventArgs e)
     {
+        // Reserve room for a scrollable list and its paging controls even when filters wrap.
+        RequestHeader.MaxHeight = Math.Max(0, e.NewSize.Height - 184);
         LedgerBodyWidth = Math.Max(0, Math.Floor(e.NewSize.Width - SystemParameters.VerticalScrollBarWidth - 8));
         IsCompact = LedgerBodyWidth < 765;
         SummaryColumns = LedgerBodyWidth < 680 ? 2 : 4;

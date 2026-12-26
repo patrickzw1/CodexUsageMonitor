@@ -11,13 +11,6 @@
                 <Setter Property="FontWeight" Value="Normal" />
                 <Setter Property="GroupName" Value="Range" />
             </Style>
-            <Style x:Key="AnalysisCard" TargetType="Border" BasedOn="{StaticResource GlassCard}">
-                <Setter Property="Padding" Value="17,13" />
-                <Setter Property="Margin" Value="0" />
-            </Style>
-            <Style x:Key="AnalysisHeading" TargetType="TextBlock" BasedOn="{StaticResource SectionHeader}">
-                <Setter Property="FontSize" Value="18" />
-            </Style>
             <Style x:Key="AnalysisAmount" TargetType="TextBlock" BasedOn="{StaticResource MetricValue}">
                 <Setter Property="FontSize" Value="18" />
                 <Setter Property="Margin" Value="0,4,0,0" />
@@ -34,11 +27,11 @@
                 <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
             </Style>
         </ScrollViewer.Resources>
-        <StackPanel Margin="20,10,20,5">
+        <StackPanel Margin="20,10,20,12">
             <controls:ResponsiveColumns x:Name="HeaderLayout" FirstShare="0.42" Gap="6" Breakpoint="700" Margin="0,0,0,12">
                 <WrapPanel VerticalAlignment="Center">
                     <TextBlock Text="{DynamicResource LocAnalysis}" Style="{StaticResource PageTitle}" Margin="0,0,13,0" />
-                    <TextBlock Text="{Binding HistoryRangeSummary}" Style="{StaticResource DataLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding HistoryRangeSummary}" Style="{StaticResource SecondaryLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
                 </WrapPanel>
                 <Grid>
                     <Border Padding="2" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="9"
@@ -111,18 +104,18 @@
                             <StackPanel Margin="4,0,8,0" Focusable="True" ui:MetricHint.Text="{Binding HistoryOfficialStatus}">
                                 <WrapPanel>
                                     <TextBlock x:Name="HistoryDailyTitle" Text="{DynamicResource LocAnalysisCoverage}" FontSize="14" Margin="0,0,10,0" />
-                                    <TextBlock Text="{Binding HistoryReturnedLabel}" Style="{StaticResource DataLabel}" FontSize="12" />
+                                    <TextBlock Text="{Binding HistoryReturnedLabel}" Style="{StaticResource SecondaryLabel}" FontSize="12" />
                                 </WrapPanel>
                                 <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="{Binding HistoryOfficialTokens}" Style="{StaticResource MetricValue}" FontSize="36" />
-                                        <TextBlock Text="Token" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Bottom" Margin="5,0,0,6" />
+                                        <TextBlock Text="{Binding HistoryOfficialTokens}" Style="{StaticResource MetricValue}" FontSize="32" />
+                                        <TextBlock Text="Token" FontSize="15" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Bottom" Margin="5,0,0,5" />
                                     </StackPanel>
                                 </Viewbox>
                             </StackPanel>
                             <Border Grid.Column="1" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,0,0,0" Padding="17,0,6,0" Margin="0,5">
                                 <StackPanel VerticalAlignment="Center" Focusable="True" ui:MetricHint.Text="{DynamicResource LocAverageHelp}">
-                                    <TextBlock Text="{DynamicResource LocAnalysisAverage}" Style="{StaticResource DataLabel}" />
+                                    <TextBlock Text="{DynamicResource LocAnalysisAverage}" Style="{StaticResource SecondaryLabel}" />
                                     <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
                                         <TextBlock Text="{Binding HistoryOfficialAverageTokens}" Style="{StaticResource AnalysisFigure}" />
                                     </Viewbox>
@@ -131,8 +124,8 @@
                             <Border Grid.Column="2" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,0,0,0" Padding="17,0,0,0" Margin="0,5">
                                 <StackPanel VerticalAlignment="Center" Focusable="True" ui:MetricHint.Text="{Binding HistoryOfficialPeakDate}">
                                     <WrapPanel>
-                                        <TextBlock Text="{DynamicResource LocAnalysisPeak}" Style="{StaticResource DataLabel}" Margin="0,0,8,0" />
-                                        <TextBlock Text="{Binding AnalysisPeakDay}" Style="{StaticResource DataLabel}" FontSize="12" />
+                                        <TextBlock Text="{DynamicResource LocAnalysisPeak}" Style="{StaticResource SecondaryLabel}" Margin="0,0,8,0" />
+                                        <TextBlock Text="{Binding AnalysisPeakDay}" Style="{StaticResource SecondaryLabel}" FontSize="12" />
                                     </WrapPanel>
                                     <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
                                         <TextBlock Text="{Binding HistoryOfficialPeakTokens}" Style="{StaticResource AnalysisFigure}" />
@@ -186,20 +179,22 @@
                 </StackPanel>
             </Border>
             <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,13,0,0">
-                <controls:ResponsiveColumns Gap="14" Breakpoint="785" FirstShare="0.515">
-                    <Border Style="{StaticResource AnalysisCard}" x:Name="AnalysisModelCard">
+                <controls:ResponsiveColumns Gap="14" Breakpoint="785" FirstShare="0.5">
+                    <Border Style="{StaticResource UsageCard}" x:Name="AnalysisModelCard">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,9">
                                 <Button DockPanel.Dock="Right" Style="{StaticResource DataLink}" x:Name="ModelDetails">
                                     <Grid>
-                                        <TextBlock Text="{DynamicResource LocModelDetailLink}" Foreground="{DynamicResource IndigoBrush}"
-                                                   Visibility="{Binding AnalysisDetailsVisible, Converter={StaticResource InverseBoolToVisibility}}" />
+                                        <StackPanel Orientation="Horizontal" Visibility="{Binding AnalysisDetailsVisible, Converter={StaticResource InverseBoolToVisibility}}">
+                                            <TextBlock Text="{DynamicResource LocModelDetailLink}" Foreground="{DynamicResource IndigoBrush}" />
+                                            <Path Style="{StaticResource CardChevron}" />
+                                        </StackPanel>
                                         <TextBlock Text="{DynamicResource LocAnalysisHide}" Foreground="{DynamicResource IndigoBrush}"
                                                    Visibility="{Binding AnalysisDetailsVisible, Converter={StaticResource BoolToVisibility}}" />
                                     </Grid>
                                 </Button>
                                 <Path Data="M0,16 V9 M7,16 V5 M14,16 V0" Stroke="{DynamicResource IndigoBrush}" VerticalAlignment="Center" Margin="1,0,12,0" StrokeThickness="1.7" />
-                                <TextBlock Text="{DynamicResource LocAnalysisModels}" Style="{StaticResource AnalysisHeading}" />
+                                <TextBlock Text="{DynamicResource LocAnalysisModels}" Style="{StaticResource UsageHeading}" />
                             </DockPanel>
                             <Grid MinHeight="146" Visibility="{Binding HasAnalysisLocalTotals, Converter={StaticResource BoolToVisibility}}">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width=".82*" /><ColumnDefinition /></Grid.ColumnDefinitions>
@@ -221,24 +216,30 @@
                                     </ItemsControl>
                                 </ScrollViewer>
                             </Grid>
-                            <TextBlock Text="{Binding HistoryLocalPricingStatus}" Style="{StaticResource DataLabel}" TextWrapping="Wrap"
+                            <TextBlock Text="{Binding HistoryLocalPricingStatus}" Style="{StaticResource SecondaryLabel}" TextWrapping="Wrap"
                                        Visibility="{Binding HasAnalysisLocalTotals, Converter={StaticResource InverseBoolToVisibility}}" />
                         </StackPanel>
                     </Border>
-                    <Border x:Name="AnalysisLocalCard" Style="{StaticResource AnalysisCard}">
+                    <Border x:Name="AnalysisLocalCard" Style="{StaticResource UsageCard}">
                         <StackPanel>
                             <DockPanel>
-                                <Button DockPanel.Dock="Right" Style="{StaticResource TextLink}" Content="{DynamicResource LocRequestsLink}" Command="{Binding OpenAnalysisRequestsCommand}" />
+                                <Button DockPanel.Dock="Right" Style="{StaticResource DataLink}" Command="{Binding OpenAnalysisRequestsCommand}"
+                                        AutomationProperties.Name="{DynamicResource LocRequestsLink}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{DynamicResource LocRequestsLink}" Foreground="{DynamicResource IndigoBrush}" />
+                                        <Path Style="{StaticResource CardChevron}" />
+                                    </StackPanel>
+                                </Button>
                                 <Path Data="M2,0 H14 Q16,0 16,2 V14 Q16,16 14,16 H2 Q0,16 0,14 V2 Q0,0 2,0 M2,8 H5 L7,4 10,12 12,8 H14"
                                       Stroke="{DynamicResource IndigoBrush}" StrokeThickness="1.45" Margin="0,0,10,0" VerticalAlignment="Center" />
-                                <TextBlock Text="{DynamicResource LocHistoryLocalSample}" Style="{StaticResource AnalysisHeading}" />
+                                <TextBlock Text="{DynamicResource LocHistoryLocalSample}" Style="{StaticResource UsageHeading}" />
                             </DockPanel>
-                            <TextBlock Text="{Binding AnalysisTodaySampleNote}" Style="{StaticResource DataLabel}" FontSize="12" ui:MetricHint.Text="{Binding AnalysisTodaySampleHelp}"
+                            <TextBlock Text="{Binding AnalysisTodaySampleNote}" Style="{StaticResource SecondaryLabel}" FontSize="12" ui:MetricHint.Text="{Binding AnalysisTodaySampleHelp}"
                                        TextWrapping="Wrap" Visibility="{Binding HasAnalysisTodaySample, Converter={StaticResource BoolToVisibility}}" />
                             <Grid Margin="0,12,0,10">
                                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
                                 <StackPanel Focusable="True" ui:MetricHint.Text="{Binding AnalysisTimingHelp}" Margin="0,0,6,0">
-                                    <TextBlock Text="{Binding AnalysisSpeedLabel}" Style="{StaticResource DataLabel}" FontSize="13" />
+                                    <TextBlock Text="{Binding AnalysisSpeedLabel}" Style="{StaticResource SecondaryLabel}" FontSize="13" />
                                     <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
                                         <TextBlock Text="{Binding AnalysisTurnSpeedText}" Style="{StaticResource AnalysisFigure}" />
                                     </Viewbox>
@@ -246,7 +247,7 @@
                                 <Border Grid.Column="1" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,0,0,0" Padding="16,0,0,0"
                                         Focusable="True" ui:MetricHint.Text="{Binding AnalysisCacheHelp}">
                                     <StackPanel>
-                                        <TextBlock Text="{DynamicResource LocReqCacheRate}" Style="{StaticResource DataLabel}" FontSize="13" />
+                                        <TextBlock Text="{DynamicResource LocReqCacheRate}" Style="{StaticResource SecondaryLabel}" FontSize="13" />
                                         <DockPanel>
                                             <TextBlock Text="{Binding HistoryLocalCacheHit}" Style="{StaticResource AnalysisFigure}" />
                                             <ProgressBar Style="{StaticResource FlatProgressBar}" Maximum="100" Value="{Binding AnalysisCacheValue, Mode=OneWay}"
@@ -256,41 +257,78 @@
                                 </Border>
                             </Grid>
                             <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource LineBrush}" Padding="0,10,0,0">
-                                <Grid x:Name="AnalysisCostGrid">
+                                <Grid x:Name="AnalysisCostGrid" Focusable="True" ui:MetricHint.Text="{Binding AnalysisCostHelp}">
                                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Margin="2,0">
-                                        <TextBlock Text="{DynamicResource LocApiEstimate}" Style="{StaticResource DataLabel}" FontSize="12" TextAlignment="Left" TextWrapping="Wrap" />
+                                        <TextBlock Text="{DynamicResource LocApiEstimate}" Style="{StaticResource SecondaryLabel}" FontSize="12" TextAlignment="Left" TextWrapping="Wrap" />
                                         <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
                                             <TextBlock Text="{Binding HistoryLocalCost}" Style="{StaticResource AnalysisAmount}" />
                                         </Viewbox>
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Margin="2,0">
-                                        <TextBlock Text="{DynamicResource LocAnalysisCostNoCache}" Style="{StaticResource DataLabel}" FontSize="12" TextAlignment="Center" TextWrapping="Wrap" />
+                                        <TextBlock Text="{DynamicResource LocAnalysisCostNoCache}" Style="{StaticResource SecondaryLabel}" FontSize="12" TextAlignment="Center" TextWrapping="Wrap" />
                                         <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center">
                                             <TextBlock Text="{Binding HistoryLocalCostWithoutCaching}" Style="{StaticResource AnalysisAmount}" />
                                         </Viewbox>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Margin="2,0">
-                                        <TextBlock Text="{DynamicResource LocAnalysisSaved}" Style="{StaticResource DataLabel}" FontSize="12" TextAlignment="Right" TextWrapping="Wrap" />
+                                        <TextBlock Text="{DynamicResource LocAnalysisSaved}" Style="{StaticResource SecondaryLabel}" FontSize="12" TextAlignment="Right" TextWrapping="Wrap" />
                                         <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Right">
                                             <TextBlock x:Name="HistoryLocalSavingsRelationship" Foreground="{DynamicResource GreenBrush}" Text="{Binding HistoryLocalCacheSavings}" Style="{StaticResource AnalysisAmount}" />
                                         </Viewbox>
                                     </StackPanel>
                                 </Grid>
                             </Border>
-                            <TextBlock Text="{Binding AnalysisPricingCoverage}" Style="{StaticResource DataLabel}" FontSize="12" Focusable="True"
+                            <TextBlock Text="{Binding AnalysisPricingCoverage}" Style="{StaticResource SecondaryLabel}" FontSize="12" Focusable="True"
                                        ui:MetricHint.Text="{Binding HistoryLocalPricingStatus}" HorizontalAlignment="Left" Margin="0,10,0,0" />
                             <ProgressBar Height="3" IsIndeterminate="True" Visibility="{Binding IsHistoryRangeLoading, Converter={StaticResource BoolToVisibility}}" />
                         </StackPanel>
                     </Border>
                 </controls:ResponsiveColumns>
             </Border>
+            <Border Style="{StaticResource UsageCard}" Margin="0,14,0,0" Padding="16,12,16,10">
+                <StackPanel>
+                    <WrapPanel>
+                        <TextBlock Text="{DynamicResource LocAccountSummary}" Style="{StaticResource UsageHeading}" Margin="0,0,14,0" />
+                        <TextBlock Text="{Binding AccountSummaryStatus}" Style="{StaticResource SecondaryLabel}" FontSize="12" VerticalAlignment="Center" />
+                    </WrapPanel>
+                    <ItemsControl x:Name="AccountSummary" ItemsSource="{Binding AccountMetrics}" Tag="{Binding IsStacked, ElementName=HeaderLayout}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid>
+                                    <UniformGrid.Style>
+                                        <Style TargetType="UniformGrid">
+                                            <Setter Property="Columns" Value="4" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True">
+                                                    <Setter Property="Columns" Value="2" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </UniformGrid.Style>
+                                </UniformGrid>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Focusable="True" Margin="0,8,8,3" ui:MetricHint.Text="{Binding Detail}"
+                                            AutomationProperties.Name="{Binding Label}" AutomationProperties.HelpText="{Binding Detail}">
+                                    <TextBlock Text="{Binding Label}" Style="{StaticResource SecondaryLabel}" FontSize="12" TextWrapping="Wrap" />
+                                    <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                        <TextBlock Text="{Binding Value}" Style="{StaticResource AnalysisAmount}" Margin="0,1,0,0" />
+                                    </Viewbox>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
             <StackPanel Visibility="{Binding AnalysisDetailsVisible, Converter={StaticResource BoolToVisibility}}">
-                <Border Style="{StaticResource AnalysisCard}" Margin="0,14,0,0" Visibility="{Binding HasAnalysisLocalTotals, Converter={StaticResource BoolToVisibility}}">
+                <Border Style="{StaticResource UsageCard}" Margin="0,14,0,0" Visibility="{Binding HasAnalysisLocalTotals, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel>
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Right" Text="{Binding AnalysisLocalTokenText}" Style="{StaticResource DataLabel}" />
-                            <TextBlock Text="{DynamicResource LocAnalysisComposition}" Style="{StaticResource AnalysisHeading}" />
+                            <TextBlock Text="{DynamicResource LocAnalysisComposition}" Style="{StaticResource UsageHeading}" />
                         </DockPanel>
                         <Grid Height="12" Margin="0,15,0,10">
                             <Grid.ColumnDefinitions>
@@ -345,11 +383,11 @@
                         </WrapPanel>
                     </StackPanel>
                 </Border>
-                <Border Margin="0,12,0,0" Style="{StaticResource AnalysisCard}">
+                <Border Margin="0,12,0,0" Style="{StaticResource UsageCard}">
                     <StackPanel>
                         <DockPanel Margin="0,0,0,8">
                             <Button DockPanel.Dock="Right" Style="{StaticResource TextLink}" Content="{DynamicResource LocModelRanking}" Command="{Binding ShowModelsCommand}" />
-                            <TextBlock Text="{DynamicResource LocAnalysisDetails}" Style="{StaticResource AnalysisHeading}" />
+                            <TextBlock Text="{DynamicResource LocAnalysisDetails}" Style="{StaticResource UsageHeading}" />
                         </DockPanel>
                         <Grid Margin="0,4,0,8">
                             <Grid.ColumnDefinitions>

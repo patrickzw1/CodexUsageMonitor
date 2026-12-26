@@ -10,26 +10,34 @@ public sealed class CodexExecutableLocator : ICodexExecutableLocator
     private readonly Func<string, bool> _publisherVerifier;
     private readonly string _userProfile;
     private readonly string _programFiles;
+    private readonly Func<IEnumerable<string>>? _desktopPackages;
 
     public CodexExecutableLocator()
         : this(
             VerifyOpenAiPublisher,
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles))
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            RegisteredDesktopPackages)
     {
     }
 
     internal CodexExecutableLocator(
         Func<string, bool> publisherVerifier,
         string userProfile,
-        string programFiles)
+        string programFiles,
+        Func<IEnumerable<string>>? desktopPackages = null)
     {
         _publisherVerifier = publisherVerifier;
         _userProfile = userProfile;
         _programFiles = programFiles;
+        _desktopPackages = desktopPackages;
     }
 
-    public string? Locate()
+    public string? LocateForThreadNames() => Locate(preferDesktop: true);
+
+    public string? Locate() => Locate(preferDesktop: false);
+
+    private string? Locate(bool preferDesktop)
     {
         var overridePath = Environment.GetEnvironmentVariable(OverrideVariable);
         if (!string.IsNullOrWhiteSpace(overridePath))
@@ -38,7 +46,13 @@ public sealed class CodexExecutableLocator : ICodexExecutableLocator
             return normalized is not null && IsTrustedExecutable(normalized) ? normalized : null;
         }
 
-        foreach (var candidate in EnumerateTrustedCandidates())
+        var candidates = EnumerateTrustedCandidates(preferDesktop);
+        if (preferDesktop && _desktopPackages is not null)
+        {
+            candidates = _desktopPackages().Select(path => Path.Combine(path, "app", "resources", "codex.exe"))
+                .Concat(candidates);
+        }
+        foreach (var candidate in candidates)
         {
             var normalized = NormalizeAbsoluteLocalPath(candidate);
             if (normalized is not null && IsTrustedExecutable(normalized))
@@ -71,10 +85,51 @@ public sealed class CodexExecutableLocator : ICodexExecutableLocator
     private bool IsTrustedExecutable(string path)
         => File.Exists(path) && _publisherVerifier(path);
 
-    private IEnumerable<string> EnumerateTrustedCandidates()
+    // A standard user can resolve their installed package even when WindowsApps cannot be enumerated.
+    private static IEnumerable<string> RegisteredDesktopPackages()
     {
-        yield return Path.Combine(_userProfile, ".codex", ".sandbox-bin", "codex.exe");
-        yield return Path.Combine(_userProfile, ".codex", "plugins", ".plugin-appserver", "codex.exe");
+        const string family = "OpenAI.Codex_2p2nqsd0c76g0";
+        const int insufficientBuffer = 122;
+        if (!OperatingSystem.IsWindowsVersionAtLeast(6, 3)) yield break;
+        uint count = 0, length = 0;
+        if (GetPackagesByPackageFamily(family, ref count, null, ref length, IntPtr.Zero) != insufficientBuffer ||
+            count is 0 or > 128 || length is 0 or > 32768) yield break;
+
+        var names = new IntPtr[count];
+        var buffer = Marshal.AllocHGlobal((int)length * sizeof(char));
+        try
+        {
+            if (GetPackagesByPackageFamily(family, ref count, names, ref length, buffer) != 0) yield break;
+            // The package name pointers refer to buffer and are valid only while we own it.
+            for (var i = 0; i < count; i++)
+            {
+                uint size = 0;
+                if (GetPackagePathByFullName(names[i], ref size, null) != insufficientBuffer ||
+                    size is < 2 or > 32768) continue;
+                var path = new char[size];
+                if (GetPackagePathByFullName(names[i], ref size, path) == 0)
+                    yield return new string(path, 0, (int)size - 1);
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetPackagesByPackageFamily(
+        string family, ref uint count, [Out] IntPtr[]? names, ref uint length, IntPtr buffer);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetPackagePathByFullName(IntPtr name, ref uint length, [Out] char[]? path);
+
+    private IEnumerable<string> EnumerateTrustedCandidates(bool preferPlugin)
+    {
+        var sandbox = Path.Combine(_userProfile, ".codex", ".sandbox-bin", "codex.exe");
+        var plugin = Path.Combine(_userProfile, ".codex", "plugins", ".plugin-appserver", "codex.exe");
+        yield return preferPlugin ? plugin : sandbox;
+        yield return preferPlugin ? sandbox : plugin;
 
         var windowsApps = Path.Combine(_programFiles, "WindowsApps");
         string[] packages;

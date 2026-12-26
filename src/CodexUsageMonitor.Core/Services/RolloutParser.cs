@@ -37,7 +37,7 @@ public sealed record RolloutParseResult(
 
 public sealed class RolloutParser
 {
-    public const int ParserVersion = 5;
+    public const int ParserVersion = 6;
     public const int MaxLineBytes = 1024 * 1024;
     public const int BatchSize = 256;
     public const long MaxTokenValue = 10_000_000_000_000;
@@ -202,6 +202,13 @@ public sealed class RolloutParser
 
                     var total = ReadUsage(info, "total_token_usage");
                     var last = ReadUsage(info, "last_token_usage");
+                    if (IsContextSnapshot(info, last))
+                    {
+                        // Advance only the cumulative checkpoint, preserving credits for standalone reports.
+                        counters.Observe(total, null, out _);
+                        processedOffset = line.EndOffset;
+                        continue;
+                    }
                     var cumulativeSignature = total?.Signature ?? $"offset:{line.StartOffset}";
                     var usage = counters.Observe(total, last, out var kind);
                     if (usage is null || !TryResolveTotal(usage, out var totalTokens) || totalTokens == 0)
@@ -352,6 +359,18 @@ public sealed class RolloutParser
             ? new UsageNumbers(input, cached, output, reasoning, total, fields)
                 { HasReportedTotal = usage.TryGetProperty("total_tokens", out _) }
             : null;
+    }
+
+    // Codex can report a context size or a full window in place of the last request.
+    // Require the canonical fields: absent counters, aliases and old total-only reports are not evidence.
+    private static bool IsContextSnapshot(JsonElement info, UsageNumbers? last)
+    {
+        if (last is not { Total: > 0, Input: 0, CachedInput: 0, Output: 0, Reasoning: 0 }) return false;
+        var usage = info.GetProperty("last_token_usage");
+        return usage.TryGetProperty("input_tokens", out _) && usage.TryGetProperty("cached_input_tokens", out _)
+            && usage.TryGetProperty("output_tokens", out _) && usage.TryGetProperty("reasoning_output_tokens", out _)
+            && (!usage.TryGetProperty("cache_write_input_tokens", out var write)
+                || write.ValueKind == JsonValueKind.Number && write.TryGetInt64(out var count) && count == 0);
     }
 
     private static bool TryReadFirstLong(JsonElement element, ref UsageFields fields, UsageFields field, out long result, params string[] names)

@@ -20,10 +20,14 @@ public sealed partial class MainViewModel
         {
             if (!SetProperty(ref _bySession, value)) return;
             OnPropertyChanged(nameof(ByRequest));
+            OnPropertyChanged(nameof(SortText));
         }
     }
     public bool ByRequest { get => !BySession; set { if (value) BySession = false; } }
     public IReadOnlyList<RequestSessionViewModel> Conversations { get; private set; } = [];
+    internal event Action<CancellationToken, Task>? RequestResultsReplacing;
+    internal event Action? RequestFilterApplied;
+    internal event Action? SessionSortChanged;
     public string NamesStatus
     {
         get
@@ -40,6 +44,8 @@ public sealed partial class MainViewModel
                 NameReadStatus.TimedOut => IsEnglish ? "Timed out" : "读取超时",
                 NameReadStatus.Truncated => IsEnglish ? "Partial list" : "仅取得部分列表",
                 NameReadStatus.NoTitles => IsEnglish ? "No local titles returned" : "本机未返回标题",
+                NameReadStatus.NoVisibleThreads => IsEnglish ? "No visible sessions. Check your Codex sign-in." : "未找到可见会话，请检查 Codex 登录状态",
+                NameReadStatus.UpdateRequired => IsEnglish ? "Update Codex and try again" : "请更新 Codex 后重试",
                 _ when count < codes.Count => IsEnglish ? "Others unnamed or not found" : "其余未命名或未匹配",
                 _ => ""
             };
@@ -48,6 +54,7 @@ public sealed partial class MainViewModel
     }
     private bool _showRequestNames, _ascending;
     private RequestFilter? _optionScope;
+    private RequestFilter? _displayedFilter;
     private RequestTotals? _totals;
     private RelayCommand? _sort, _resetFilters;
     public string TotalRequests => _totals?.Count.ToString("N0") ?? "—";
@@ -66,7 +73,25 @@ public sealed partial class MainViewModel
     };
     public string PriceCoverage => _totals is { Count: > 0 } values ? $"{values.PricedCount}/{values.Count}" : "";
     public bool HasRequestFilters => _requestDateKey != "currentMonth" || _requestSessionKey is not null || _requestModelKey is not null;
-    public string SortText => IsEnglish ? _ascending ? "Oldest first ↑" : "Newest first ↓" : _ascending ? "时间升序 ↑" : "时间降序 ↓";
+    private string? _sessionSort = "time";
+    public IReadOnlyList<RequestChoice> SessionSorts { get; private set; } = [];
+    public RequestChoice? SelectedSessionSort
+    {
+        get => SessionSorts.FirstOrDefault(c => c.Key == _sessionSort);
+        set
+        {
+            if (!SetRequestChoice(ref _sessionSort, value)) return;
+            OnPropertyChanged(nameof(SortText));
+            // Reuse the loaded branches, including pending requests. Only the order of top-level groups changes.
+            var existing = Conversations.ToDictionary(c => c.Code);
+            Conversations = RequestSessionViewModel.Order(_groups, _ascending, _sessionSort).Select(g => existing[g.Key]).ToArray();
+            OnPropertyChanged(nameof(Conversations));
+            SessionSortChanged?.Invoke();
+        }
+    }
+    public string SortText => BySession && _sessionSort != "time"
+        ? IsEnglish ? _ascending ? "Oldest turns ↑" : "Newest turns ↓" : _ascending ? "问答时间 ↑" : "问答时间 ↓"
+        : IsEnglish ? _ascending ? "Oldest first ↑" : "Newest first ↓" : _ascending ? "时间升序 ↑" : "时间降序 ↓";
     public ICommand SortRequestsCommand => _sort ??= new(() =>
     {
         _ascending = !_ascending;
@@ -167,6 +192,7 @@ public sealed partial class MainViewModel
     private readonly List<RequestUsageRow> _requestValues = [];
     private RequestFilterOptions _requestOptions = new([], [], false);
     private RequestCursor? _requestNext;
+    private int _requestPages;
     private CancellationTokenSource? _requestRead;
     private Task? _requestOperationsTask;
     private DashboardSnapshot? _requestSnapshot;
@@ -191,6 +217,18 @@ public sealed partial class MainViewModel
     public ICommand OpenAnalysisRequestsCommand => _openAnalysisRequests ??= new(
         () => OpenRequestsFor(_analysisStart, _analysisEnd), () => _analysisStart.HasValue && _analysisEnd.HasValue);
     public string AnalysisTurnSpeedText => RequestRowViewModel.FormatSpeed(_analysisMetrics?.WeightedTurnOutputTokensPerSecond);
+    public string AnalysisCostHelp
+    {
+        get
+        {
+            static string Amount(decimal? value) => value is null ? "—" : $"${value:0.############################}";
+            var cost = Amount(_analysisMetrics?.EstimatedCostUsd);
+            var full = Amount(_analysisMetrics?.EstimatedCostWithoutCachingUsd);
+            var savings = Amount(_analysisMetrics?.EstimatedCacheSavingsUsd);
+            return IsEnglish ? $"API estimate {cost} · Without cache {full} · Savings {savings}"
+                : $"API 预估 {cost} · 无缓存 {full} · 节省 {savings}";
+        }
+    }
     public string AnalysisSpeedLabel => IsEnglish ? "Turn output speed" : "整轮输出均速";
     public string AnalysisSpeedHelp => IsEnglish ? "Measured turns’ total output divided by their combined duration, including reasoning and tool waits."
         : "可测轮次的总输出 Token 除以这些轮次的总耗时，包含推理和工具等待。";
@@ -268,6 +306,13 @@ public sealed partial class MainViewModel
             if (_requestModelKey is not null) models = models.Append(_requestModelKey);
             RequestModels = [new(null, IsEnglish ? "All models" : "全部模型"), .. models.Distinct(StringComparer.OrdinalIgnoreCase)
                 .Select(model => new RequestChoice(model, model == "unknown" ? (IsEnglish ? "Unknown model" : "未知模型") : model))];
+            SessionSorts = [
+                new("time", IsEnglish ? "Session time" : "会话时间"),
+                new("tokens", IsEnglish ? "Tokens ↓" : "Token ↓"),
+                new("cost", IsEnglish ? "Est. cost ↓" : "已知估价 ↓")
+            ];
+            OnPropertyChanged(nameof(SessionSorts));
+            OnPropertyChanged(nameof(SelectedSessionSort));
             OnPropertyChanged(nameof(RequestDates));
             OnPropertyChanged(nameof(RequestSessions));
             OnPropertyChanged(nameof(NamesStatus));
@@ -322,6 +367,7 @@ public sealed partial class MainViewModel
     private void SetRequestAnalysisMetrics(UsageAggregation? usage)
     {
         _analysisMetrics = usage;
+        OnPropertyChanged(nameof(AnalysisCostHelp));
         OnPropertyChanged(nameof(AnalysisTurnSpeedText));
         OnPropertyChanged(nameof(AnalysisMeasuredCountText));
         OnPropertyChanged(nameof(AnalysisTimingHelp));
@@ -341,7 +387,7 @@ public sealed partial class MainViewModel
         _requestSnapshot = snapshot;
         _requestLoaded = false;
         _requestOptionsFresh = false;
-        if (CurrentPage == "requests") StartRequestRead();
+        if (CurrentPage == "requests") StartRequestRead(refresh: true);
         else CancelRequestOperations();
     }
 
@@ -365,42 +411,67 @@ public sealed partial class MainViewModel
         _branches = null;
     }
 
-    private void BuildConversations()
+    private void BuildConversations(bool restore = false)
     {
         _branches?.Cancel();
         _branches?.Dispose();
         _branches = new();
         var token = _branches.Token;
+        List<Task>? restoring = restore ? [] : null;
         var scope = CurrentRequestFilter();
         void Load(RequestTurnViewModel turn)
         {
             if (token.IsCancellationRequested || _shutdownStarted) return;
             var filter = scope with { SessionCode = turn.Session, TurnKey = turn.Key };
-            TrackRead(turn.ReadAsync(cursor => _dashboardService.QueryRequestsAsync(filter, cursor,
-                cancellationToken: token), token));
+            var read = turn.ReadAsync(cursor => _dashboardService.QueryRequestsAsync(filter, cursor,
+                cancellationToken: token), token);
+            if (!read.IsCompleted) restoring?.Add(read);
+            TrackRead(read);
         }
-        Conversations = RequestSessionViewModel.Order(_groups, _ascending)
-            .Select(group => new RequestSessionViewModel(group, IsEnglish, _ascending, Load)).ToArray();
+        // An empty set means the reader deliberately collapsed every session.
+        var open = restore ? Conversations.Where(c => c.Expanded).ToDictionary(c => c.Code) : null;
+        var allTokens = _groups.Sum(group => (decimal)group.TotalTokens);
+        Conversations = RequestSessionViewModel.Order(_groups, _ascending, _sessionSort)
+            .Select(group => new RequestSessionViewModel(group, IsEnglish, _ascending, Load, allTokens)).ToArray();
         foreach (var conversation in Conversations)
+        {
             conversation.SetTitle(_lookup?.Names.GetValueOrDefault(conversation.Code));
-        if (Conversations.Count > 0) Conversations[0].Expanded = true;
+            if (open is not null && open.TryGetValue(conversation.Code, out var previous))
+                conversation.RestoreExpansion(previous);
+        }
+        if (open is null && Conversations.Count > 0) Conversations[0].Expanded = true;
+        if (restoring is not null)
+        {
+            RequestResultsReplacing?.Invoke(token, Task.WhenAll(restoring));
+            restoring = null;
+        }
         OnPropertyChanged(nameof(Conversations));
     }
 
-    private void StartRequestRead(bool append = false)
+    private void ClearRequestResults()
+    {
+        _displayedFilter = null;
+        _requestPages = 0;
+        _groups = [];
+        Conversations = [];
+        OnPropertyChanged(nameof(Conversations));
+        UpdateTotals(null);
+        _requestValues.Clear();
+        RequestRows.Clear();
+    }
+
+    private void StartRequestRead(bool append = false, bool refresh = false)
     {
         if (_shutdownStarted || append && (_requestNext is null || _requestRead is not null)) return;
+        var filter = CurrentRequestFilter();
+        var restore = refresh && filter == _displayedFilter && (_requestPages > 0 || Conversations.Count > 0);
         if (!append)
         {
             CancelRequestOperations();
-            _groups = [];
-            Conversations = [];
-            OnPropertyChanged(nameof(Conversations));
+            // While re-reading the same range keep its anonymous rows in place until we can swap them.
+            if (!restore) ClearRequestResults();
             OnPropertyChanged(nameof(HasRequestFilters));
-            UpdateTotals(null);
             _requestNext = null;
-            _requestValues.Clear();
-            RequestRows.Clear();
             _requestLoaded = false;
         }
         CanRetryRequests = false;
@@ -414,7 +485,7 @@ public sealed partial class MainViewModel
         var source = new CancellationTokenSource();
         _requestRead = source;
         UpdateRequestStatus();
-        TrackRead(ReadRequestsAsync(CurrentRequestFilter(), _requestNext, source));
+        TrackRead(ReadRequestsAsync(filter, _requestNext, source, restore));
     }
 
     private void TrackRead(Task read)
@@ -424,7 +495,7 @@ public sealed partial class MainViewModel
             ? Task.WhenAll(previous, read) : read;
     }
 
-    private async Task ReadRequestsAsync(RequestFilter filter, RequestCursor? cursor, CancellationTokenSource source)
+    private async Task ReadRequestsAsync(RequestFilter filter, RequestCursor? cursor, CancellationTokenSource source, bool restore)
     {
         var token = source.Token;
         try
@@ -438,6 +509,8 @@ public sealed partial class MainViewModel
                 {
                     _requestSessionKey = null;
                     filter = filter with { SessionCode = null };
+                    if (restore) ClearRequestResults();
+                    restore = false;
                     OnPropertyChanged(nameof(HasRequestFilters));
                 }
                 _optionScope = scope;
@@ -445,12 +518,20 @@ public sealed partial class MainViewModel
                 _requestOptionsFresh = true;
                 RebuildRequestChoices();
             }
-            var page = await _dashboardService.QueryRequestsAsync(filter, cursor, cancellationToken: token);
+            var (page, loaded, retry) = await RequestPaging.ReadAsync(
+                next => _dashboardService.QueryRequestsAsync(filter, next, cancellationToken: token),
+                cursor, restore ? _requestPages : 1, token);
             token.ThrowIfCancellationRequested();
             if (cursor is null)
             {
+                _displayedFilter = filter;
                 _groups = page.Sessions;
-                BuildConversations();
+                BuildConversations(restore);
+                if (restore)
+                {
+                    _requestValues.Clear();
+                    RequestRows.Clear();
+                }
                 UpdateTotals(page.Totals);
             }
             foreach (var item in page.Rows)
@@ -459,10 +540,18 @@ public sealed partial class MainViewModel
                 RequestRows.Add(ToRequestRow(item));
             }
             _requestNext = page.NextCursor;
+            _requestPages = cursor is null ? loaded : _requestPages + loaded;
+            CanRetryRequests = retry;
             _requestLoaded = true;
+            if (cursor is null && !restore) RequestFilterApplied?.Invoke();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception) { if (!token.IsCancellationRequested) CanRetryRequests = true; }
+        catch (Exception)
+        {
+            if (token.IsCancellationRequested) return;
+            if (restore) ClearRequestResults();
+            CanRetryRequests = true;
+        }
         finally
         {
             if (ReferenceEquals(_requestRead, source))

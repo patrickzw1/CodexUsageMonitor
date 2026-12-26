@@ -4,6 +4,47 @@ using CodexUsageMonitor.Core.Models;
 
 namespace CodexUsageMonitor.ViewModels;
 
+internal static class RequestPaging
+{
+    // Replay only previously opened pages. Each chain starts with its own fresh cursor and first-page totals.
+    internal static async Task<(RequestPage Page, int Loaded, bool Retry)> ReadAsync(
+        Func<RequestCursor?, Task<RequestPage>> query, RequestCursor? cursor, int maxPages, CancellationToken token)
+    {
+        var first = await query(cursor);
+        token.ThrowIfCancellationRequested();
+        if (first.Rows.Count == 0 || cursor is not null && first.NextCursor == cursor)
+            return (first with { Rows = [], NextCursor = null }, 0, false);
+        if (maxPages <= 1 || first.NextCursor is null) return (first, 1, false);
+
+        var rows = first.Rows.ToList();
+        var next = first.NextCursor;
+        var seen = new HashSet<RequestCursor> { next };
+        var loaded = 1;
+        var retry = false;
+        while (loaded < maxPages && next is not null)
+        {
+            RequestPage part;
+            try { part = await query(next); }
+            catch (Exception) when (!token.IsCancellationRequested)
+            {
+                // Keep the successfully refreshed prefix. Retry must start at this new cursor.
+                retry = true;
+                break;
+            }
+            token.ThrowIfCancellationRequested();
+            if (part.Rows.Count == 0 || part.NextCursor is not null && !seen.Add(part.NextCursor))
+            {
+                next = null;
+                break;
+            }
+            rows.AddRange(part.Rows);
+            next = part.NextCursor;
+            loaded++;
+        }
+        return (first with { Rows = rows, NextCursor = next }, loaded, retry);
+    }
+}
+
 public sealed class RequestSessionViewModel : ObservableObject
 {
     private const int Batch = 24;
@@ -16,42 +57,63 @@ public sealed class RequestSessionViewModel : ObservableObject
     private bool _open;
 
     internal RequestSessionViewModel(RequestGroup session, bool english, bool ascending,
-        Action<RequestTurnViewModel> load)
+        Action<RequestTurnViewModel> load, decimal allTokens)
     {
         _session = session;
         _english = english;
         _ascending = ascending;
         _load = load;
         MoreTurns = new RelayCommand(AppendTurns);
+        if (allTokens > 0)
+        {
+            TokenShare = (double)(100m * session.TotalTokens / allTokens);
+            TokenShareText = TokenShare switch
+            {
+                > 0 and < 0.1 => "<0.1%",
+                > 99.9 and < 100 => ">99.9%",
+                _ => $"{TokenShare:0.#}%"
+            };
+        }
     }
 
-    internal static IOrderedEnumerable<RequestGroup> Order(IEnumerable<RequestGroup> groups, bool ascending) =>
-        (ascending ? groups.OrderBy(group => group.First) : groups.OrderByDescending(group => group.Last))
-        .ThenBy(group => group.Key, StringComparer.Ordinal);
+    internal static IOrderedEnumerable<RequestGroup> Order(IEnumerable<RequestGroup> groups, bool ascending, string? sort = null) =>
+        (sort switch
+        {
+            "tokens" => groups.OrderByDescending(g => g.TotalTokens).ThenByDescending(g => g.Last),
+            "cost" => groups.OrderByDescending(g => g.Totals.Cost).ThenByDescending(g => g.Last),
+            _ => ascending ? groups.OrderBy(g => g.First) : groups.OrderByDescending(g => g.Last)
+        }).ThenBy(group => group.Key, StringComparer.Ordinal);
 
     public string Code => _session.Key;
+    public double TokenShare { get; }
+    public string TokenShareText { get; } = "—";
     public string? Title => _title;
     public string Name => Code == "" ? (_english ? "Unlinked records" : "未关联记录")
         : _title is null ? Code : $"{Code} · {_title}";
+    public string Heading => Title ?? Name;
     internal void SetTitle(string? title)
     {
         if (_title == title) return;
         _title = title;
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(Heading));
     }
 
-    public string Summary
+    public string LastActivity => _session.Last.ToLocalTime().ToString("yyyy/MM/dd HH:mm");
+    public string TurnCount
     {
         get
         {
             var turns = _session.Children.Count(group => group.Key != "");
-            var count = _session.Totals.Count;
-            var date = _session.Last.ToLocalTime().ToString("yyyy/MM/dd HH:mm");
-            return _english ? $"{date}   ·   {turns} {(turns == 1 ? "turn" : "turns")}   ·   {count:N0} {(count == 1 ? "record" : "records")}   ·   {_session.TotalTokens:N0} tokens"
-                : $"{date}   ·   {turns} 轮问答   ·   {count:N0} 条记录   ·   {_session.TotalTokens:N0} Token";
+            return _english ? $"{turns} {(turns == 1 ? "turn" : "turns")}" : $"{turns} 轮问答";
         }
     }
+    public string RecordCount => _english
+        ? $"{_session.Totals.Count:N0} {(_session.Totals.Count == 1 ? "record" : "records")}"
+        : $"{_session.Totals.Count:N0} 条记录";
+    public string TokenCount => $"{_session.TotalTokens:N0} {(_english ? "tokens" : "Token")}";
+    public string Summary => $"{LastActivity}   ·   {TurnCount}   ·   {RecordCount}   ·   {TokenCount}";
 
     public string Cost => RequestRowViewModel.FormatGroupCost(_session.Totals);
     public bool Expanded
@@ -62,6 +124,21 @@ public sealed class RequestSessionViewModel : ObservableObject
     public ObservableCollection<RequestTurnViewModel> Turns { get; } = [];
     public bool HasMore => Turns.Count < _session.Children.Count;
     public ICommand MoreTurns { get; }
+
+    internal void RestoreExpansion(RequestSessionViewModel previous)
+    {
+        var open = previous.Turns.Where(t => t.Expanded).ToDictionary(t => t.Key, t => t.LoadedPages);
+        Expanded = true;
+        // The summaries are already in memory. Only an expanded, still matching turn reads its requests.
+        var lastOpen = open.Count == 0 ? -1 : Array.FindLastIndex(_ordered!, g => open.ContainsKey(g.Key));
+        while (HasMore && (Turns.Count < previous.Turns.Count || Turns.Count <= lastOpen)) AppendTurns();
+        foreach (var turn in Turns)
+        {
+            if (!open.TryGetValue(turn.Key, out var pages)) continue;
+            turn.LoadedPages = pages;
+            turn.Expanded = true;
+        }
+    }
 
     private void AppendTurns()
     {
@@ -91,6 +168,7 @@ public sealed class RequestTurnViewModel : ObservableObject
     internal string Session { get; }
     internal string Key => _turn.Key;
     internal RequestCursor? Cursor { get; private set; }
+    internal int LoadedPages { get; set; }
     public ObservableCollection<RequestRowViewModel> Requests { get; } = [];
     public bool Expanded
     {
@@ -136,11 +214,12 @@ public sealed class RequestTurnViewModel : ObservableObject
         OnPropertyChanged(nameof(HasMore));
         try
         {
-            var page = await query(Cursor);
+            var (page, loaded, retry) = await RequestPaging.ReadAsync(query, Cursor, Cursor is null ? LoadedPages : 1, token);
             token.ThrowIfCancellationRequested();
             foreach (var row in page.Rows) Requests.Add(new RequestRowViewModel(row, _english));
+            LoadedPages = Cursor is null ? loaded : LoadedPages + loaded;
             Cursor = page.NextCursor;
-            _failed = Requests.Count == 0;
+            _failed = retry || Requests.Count == 0;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception) { _failed = true; }

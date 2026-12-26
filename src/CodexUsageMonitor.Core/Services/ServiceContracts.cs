@@ -17,6 +17,7 @@ public interface ICodexAppServerClient
 public interface ICodexExecutableLocator
 {
     string? Locate();
+    string? LocateForThreadNames() => Locate();
 }
 
 public interface IAppServerProcess : IDisposable

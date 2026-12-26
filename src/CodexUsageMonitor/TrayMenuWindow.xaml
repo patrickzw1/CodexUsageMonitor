@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="{DynamicResource LocTrayMenuTitle}"
         Width="246"
-        Height="254"
+        Height="312"
         WindowStyle="None"
         ResizeMode="NoResize"
         AllowsTransparency="False"
@@ -11,11 +11,22 @@
         ShowInTaskbar="False"
         Topmost="True">
     <Window.Resources>
-        <Style x:Key="TrayMenuButton" TargetType="Button" BasedOn="{StaticResource PillActionButton}">
-            <Setter Property="Height" Value="38" />
-            <Setter Property="Padding" Value="11,6" />
+        <Style x:Key="TrayMenuButton" TargetType="Button" BasedOn="{StaticResource ButtonTertiary}">
+            <Setter Property="Height" Value="36" />
+            <Setter Property="BorderThickness" Value="0" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Margin" Value="0,1" />
+        </Style>
+        <Style x:Key="TrayIcon" TargetType="Path">
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Height" Value="16" />
+            <Setter Property="Margin" Value="0,0,12,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+            <Setter Property="StrokeThickness" Value="1.45" />
+            <Setter Property="StrokeStartLineCap" Value="Round" />
+            <Setter Property="StrokeEndLineCap" Value="Round" />
+            <Setter Property="StrokeLineJoin" Value="Round" />
         </Style>
     </Window.Resources>
 
@@ -32,14 +43,17 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <Grid Margin="8,5,8,10">
+            <Grid Margin="10,3,6,8">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="38" />
+                    <ColumnDefinition Width="32" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <Border Width="32" Height="32" Background="{DynamicResource IndigoSubtleBrush}" CornerRadius="10">
-                    <TextBlock Text="&#xF481;" FontFamily="{StaticResource FluentIconFont}" FontSize="16"
-                               Foreground="{DynamicResource IndigoBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Grid Width="20" Height="20">
+                        <Ellipse Stroke="{DynamicResource IndigoTrackBrush}" StrokeThickness="2.4" Margin="1" />
+                        <Path Data="M10,2.2 A7.8,7.8 0 1 1 2.2,10 M10,10 L13,7" Stroke="{DynamicResource IndigoBrush}"
+                              StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                    </Grid>
                 </Border>
                 <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
                     <TextBlock Text="{DynamicResource LocAppTitle}" FontSize="14" FontWeight="SemiBold" />
@@ -53,45 +67,52 @@
             <Border Grid.Row="1" Background="{DynamicResource LineBrush}" />
 
             <StackPanel Grid.Row="2" Margin="0,7,0,0">
-                <Button Style="{StaticResource TrayMenuButton}" Click="OpenButton_Click" ToolTip="{DynamicResource LocOpenPanelTooltip}">
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="28" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                        <TextBlock Text="&#xF583;" FontFamily="{StaticResource FluentIconFont}" FontSize="16" VerticalAlignment="Center" />
-                        <TextBlock Grid.Column="1" Text="{DynamicResource LocOpenPanel}" FontSize="12" VerticalAlignment="Center" />
-                    </Grid>
+                <StackPanel x:Name="TrayWeekly" Margin="10,2,10,8">
+                    <DockPanel>
+                        <TextBlock x:Name="TrayRemaining" Text="{Binding TrayQuota.Text}" FontSize="18" FontWeight="SemiBold" DockPanel.Dock="Right" />
+                        <TextBlock Text="{DynamicResource LocWeeklyRemaining}" FontSize="13" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <ProgressBar x:Name="TrayMeter" Value="{Binding TrayQuota.Remaining, Mode=OneWay}" Maximum="100" Height="4" Margin="0,4,0,4">
+                        <ProgressBar.Style>
+                            <Style TargetType="ProgressBar" BasedOn="{StaticResource FlatProgressBar}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding TrayQuota.Tone}" Value="Safe"><Setter Property="Foreground" Value="{DynamicResource QuotaSafeBrush}" /></DataTrigger>
+                                    <DataTrigger Binding="{Binding TrayQuota.Tone}" Value="Warning"><Setter Property="Foreground" Value="{DynamicResource QuotaWarningBrush}" /></DataTrigger>
+                                    <DataTrigger Binding="{Binding TrayQuota.Tone}" Value="Critical"><Setter Property="Foreground" Value="{DynamicResource QuotaCriticalBrush}" /></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ProgressBar.Style>
+                    </ProgressBar>
+                    <TextBlock Text="{Binding TrayQuota.Detail}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
+                </StackPanel>
+                <Button Style="{StaticResource TrayMenuButton}" Click="OpenButton_Click" ToolTip="{DynamicResource LocOpenPanelTooltip}"
+                        AutomationProperties.Name="{DynamicResource LocOpenPanel}">
+                    <DockPanel Margin="10,0">
+                        <Path Style="{StaticResource TrayIcon}" Data="M1.5,2.5 H14.5 V13.5 H1.5 Z M1.5,6 H14.5 M5.5,6 V13.5" />
+                        <TextBlock Text="{DynamicResource LocOpenPanel}" FontSize="13" VerticalAlignment="Center" />
+                    </DockPanel>
                 </Button>
-                <Button Style="{StaticResource TrayMenuButton}" Click="RefreshButton_Click" ToolTip="{DynamicResource LocRefreshNowTooltip}">
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="28" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                        <TextBlock Text="&#xF194;" FontFamily="{StaticResource FluentIconFont}" FontSize="16" VerticalAlignment="Center" />
-                        <TextBlock Grid.Column="1" Text="{DynamicResource LocRefreshNow}" FontSize="12" VerticalAlignment="Center" />
-                    </Grid>
+                <Button Style="{StaticResource TrayMenuButton}" Click="RefreshButton_Click" ToolTip="{DynamicResource LocRefreshNowTooltip}"
+                        AutomationProperties.Name="{DynamicResource LocRefreshNow}">
+                    <DockPanel Margin="10,0">
+                        <Path Style="{StaticResource TrayIcon}" Data="M13.3,5.4 A5.9,5.9 0 1 0 13.8,9.3 M13.3,1.5 V5.4 H9.4" />
+                        <TextBlock Text="{DynamicResource LocRefreshNow}" FontSize="13" VerticalAlignment="Center" />
+                    </DockPanel>
                 </Button>
-                <Button Style="{StaticResource TrayMenuButton}" Click="DataButton_Click" ToolTip="{DynamicResource LocOpenDataFolder}">
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="28" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                        <Grid Width="12" Height="12" HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <Path Data="M 1.5,3 L 5,3 L 6.2,4.4 L 10.5,4.4 L 10.5,9.5 L 1.5,9.5 Z"
-                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                  StrokeThickness="1.2" StrokeLineJoin="Round" />
-                        </Grid>
-                        <TextBlock Grid.Column="1" Text="{DynamicResource LocOpenDataFolder}" FontSize="12" VerticalAlignment="Center" />
-                    </Grid>
+                <Button Style="{StaticResource TrayMenuButton}" Click="DataButton_Click" ToolTip="{DynamicResource LocOpenDataFolder}"
+                        AutomationProperties.Name="{DynamicResource LocOpenDataFolder}">
+                    <DockPanel Margin="10,0">
+                        <Path Style="{StaticResource TrayIcon}" Data="M1.5,3 H6 L8,5 H14.5 V13 H1.5 Z" />
+                        <TextBlock Text="{DynamicResource LocOpenDataFolder}" FontSize="13" VerticalAlignment="Center" />
+                    </DockPanel>
                 </Button>
-                <Border Height="1" Background="{DynamicResource LineBrush}" Margin="8,4" />
-                <Button Style="{StaticResource TrayMenuButton}" Click="QuitButton_Click" ToolTip="{DynamicResource LocQuitApplication}">
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="28" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                        <Grid Width="12" Height="12" HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <Line X1="2" Y1="2" X2="10" Y2="10"
-                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                  StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                            <Line X1="10" Y1="2" X2="2" Y2="10"
-                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                  StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                        </Grid>
-                        <TextBlock Grid.Column="1" Text="{DynamicResource LocQuit}" FontSize="12" VerticalAlignment="Center" />
-                    </Grid>
+                <Border Height="1" Background="{DynamicResource LineBrush}" Margin="10,3" />
+                <Button Style="{StaticResource TrayMenuButton}" Click="QuitButton_Click" ToolTip="{DynamicResource LocQuitApplication}"
+                        AutomationProperties.Name="{DynamicResource LocQuit}">
+                    <DockPanel Margin="10,0">
+                        <Path Style="{StaticResource TrayIcon}" Data="M8,1.5 V7 M4.5,3.8 A5.8,5.8 0 1 0 11.5,3.8" />
+                        <TextBlock Text="{DynamicResource LocQuit}" FontSize="13" VerticalAlignment="Center" />
+                    </DockPanel>
                 </Button>
             </StackPanel>
         </Grid>

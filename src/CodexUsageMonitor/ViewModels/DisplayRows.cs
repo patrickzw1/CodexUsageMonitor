@@ -44,3 +44,5 @@ public sealed record TokenPart(string Text, long Count, string Color)
 }
 
 public sealed record HistoryTrendData(DateOnly Start, DateOnly End, IReadOnlyList<DailyUsagePoint> Days);
+
+public sealed record AccountMetric(string Label, string Value, string Detail);

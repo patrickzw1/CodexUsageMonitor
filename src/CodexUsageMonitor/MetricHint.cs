@@ -118,6 +118,7 @@ public static class MetricHint
             _timer.Stop();
             _popup.IsOpen = false;
             _popup.PlacementTarget = null;
+            _text.Text = string.Empty;
         }
     }
 }

@@ -26,6 +26,7 @@ public partial class TrayMenuWindow : System.Windows.Window
 
     public void ShowNearTray()
     {
+        _viewModel.UpdateTrayQuota();
         var cursor = Forms.Cursor.Position;
         NativeWindowPositioner.PlaceTrayMenu(this, Forms.Screen.FromPoint(cursor), cursor);
     }

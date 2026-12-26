@@ -3,13 +3,29 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="clr-namespace:CodexUsageMonitor"
              xmlns:controls="clr-namespace:CodexUsageMonitor.Controls">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="16,14,16,18">
-            <Button Content="{DynamicResource LocAnalysisBack}" Style="{StaticResource DataLink}" HorizontalAlignment="Left" Command="{Binding ShowHistoryCommand}" Margin="0,0,0,4" />
-            <Grid Margin="2,0,2,12">
+    <ScrollViewer x:Name="ModelScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer.Resources>
+            <Style x:Key="ModelAmount" TargetType="TextBlock" BasedOn="{StaticResource MetricValue}">
+                <Setter Property="FontSize" Value="23" />
+                <Setter Property="Margin" Value="0,2,0,0" />
+            </Style>
+        </ScrollViewer.Resources>
+        <StackPanel Margin="20,8,20,12">
+            <Button Style="{StaticResource DataLink}" HorizontalAlignment="Left" Command="{Binding ShowHistoryCommand}" MinHeight="24"
+                    AutomationProperties.Name="{DynamicResource LocAnalysisBack}" Margin="0,0,0,4">
+                <StackPanel Orientation="Horizontal">
+                    <Path Style="{StaticResource CardChevron}" Margin="0,1,7,0">
+                        <Path.RenderTransform><RotateTransform Angle="180" /></Path.RenderTransform>
+                    </Path>
+                    <TextBlock Text="{DynamicResource LocAnalysisBack}" Foreground="{DynamicResource IndigoBrush}" />
+                </StackPanel>
+            </Button>
+            <Grid Margin="0,0,0,10">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                <TextBlock Text="{DynamicResource LocModelUsage}" Style="{StaticResource PageTitle}" VerticalAlignment="Center" />
-                <Border Grid.Column="1" VerticalAlignment="Center" Background="{DynamicResource RangeHostBrush}" CornerRadius="13" Padding="3">
+                <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,0,8,0">
+                    <TextBlock Text="{DynamicResource LocModelUsage}" Style="{StaticResource PageTitle}" />
+                </Viewbox>
+                <Border Grid.Column="1" VerticalAlignment="Center" Background="{DynamicResource RangeHostBrush}" CornerRadius="9" Padding="2">
                     <UniformGrid Columns="3" Width="190">
                         <ToggleButton Content="{DynamicResource LocToday}" Style="{StaticResource RangeToggle}" IsChecked="{Binding IsTodaySelected, Mode=OneWay}" Command="{Binding SelectTodayCommand}" />
                         <ToggleButton Content="{DynamicResource Loc7Days}" Style="{StaticResource RangeToggle}" IsChecked="{Binding IsSevenDaySelected, Mode=OneWay}" Command="{Binding SelectSevenDayCommand}" />
@@ -18,56 +34,56 @@
                 </Border>
             </Grid>
 
-            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,14">
-                <StackPanel>
-                    <TextBlock Text="{Binding ModelRangeTokensLabel}" Style="{StaticResource DataLabel}" ui:MetricHint.Text="{Binding OfficialRangeStatus}" HorizontalAlignment="Left" FontSize="13" />
-                    <TextBlock Text="{Binding OfficialRangeTokens}" FontSize="31" FontWeight="SemiBold" Margin="0,3,0,0" />
-                    <TextBlock Text="{Binding ModelRangeLabel}" Foreground="{DynamicResource MutedBrush}" FontSize="11" />
-
-                </StackPanel>
+            <Border Style="{StaticResource UsageCard}" Margin="0,0,0,10" Padding="16,9">
+                <WrapPanel>
+                    <TextBlock Text="{Binding ModelRangeTokensLabel}" Style="{StaticResource SecondaryLabel}" ui:MetricHint.Text="{Binding OfficialRangeStatus}" Margin="0,0,14,0" />
+                    <TextBlock Text="{Binding OfficialRangeTokens}" Style="{StaticResource MetricValue}" FontSize="24" Margin="0,0,14,0" />
+                    <Border VerticalAlignment="Center" CornerRadius="6" Background="{DynamicResource AccentFaintBrush}" Padding="8,3">
+                        <TextBlock Text="{Binding ModelRangeLabel}" Foreground="{DynamicResource IndigoBrush}" FontSize="12" TextWrapping="Wrap" />
+                    </Border>
+                </WrapPanel>
             </Border>
 
-            <StackPanel Margin="2,0,2,12">
-                <TextBlock Text="{DynamicResource LocLocalAnalysis}" Style="{StaticResource DataLabel}" ui:MetricHint.Text="{DynamicResource LocModelUsageDescription}" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Left" />
-
-            </StackPanel>
-
-            <Border x:Name="LocalRangeSummaryCard" Style="{StaticResource GlassCard}" Margin="0,0,0,14" Padding="14">
+            <Border x:Name="LocalRangeSummaryCard" Style="{StaticResource UsageCard}" Margin="0,0,0,10">
                 <StackPanel>
-                    <TextBlock Text="{Binding ModelRangeLabel}" Style="{StaticResource SectionHeader}" />
+                    <WrapPanel Margin="0,0,0,9">
+                        <TextBlock Text="{DynamicResource LocLocalAnalysis}" Style="{StaticResource DataLabel}" ui:MetricHint.Text="{DynamicResource LocModelUsageDescription}"
+                                   FontSize="17" FontWeight="SemiBold" Margin="0,0,12,0" />
+                        <TextBlock Text="{Binding ModelRangeLabel}" Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" />
+                    </WrapPanel>
                     <UniformGrid x:Name="LocalRangeSummaryGrid" Columns="2">
-                        <StackPanel MinHeight="66" Margin="0,0,12,8">
-                            <TextBlock Text="{DynamicResource LocLocalRangeTotalTokens}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding LocalModelRangeTokens}" Style="{StaticResource MetricValue}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                        <StackPanel MinHeight="66" Margin="0,0,8,0">
+                            <TextBlock Text="{DynamicResource LocLocalRangeTotalTokens}" Foreground="{DynamicResource MutedBrush}" FontSize="13" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding LocalModelRangeTokens}" Style="{StaticResource ModelAmount}" />
                         </StackPanel>
-                        <StackPanel MinHeight="66" Margin="0,0,0,8">
-                            <TextBlock Text="{DynamicResource LocCurrentEstimatedCost}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding ModelRangeCost}" Style="{StaticResource MetricValue}" Foreground="{DynamicResource IndigoBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                        <StackPanel MinHeight="66" Margin="8,0,0,0">
+                            <TextBlock Text="{DynamicResource LocCurrentEstimatedCost}" Foreground="{DynamicResource MutedBrush}" FontSize="13" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding ModelRangeCost}" Style="{StaticResource ModelAmount}" Foreground="{DynamicResource IndigoBrush}" />
                         </StackPanel>
-                        <StackPanel MinHeight="66" Margin="0,0,12,8">
-                            <TextBlock Text="{DynamicResource LocCacheHit}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding ModelRangeCacheHit}" Style="{StaticResource MetricValue}" Foreground="{DynamicResource GreenBrush}" Margin="0,3,0,0" />
+                        <StackPanel MinHeight="66" Margin="0,0,8,0">
+                            <TextBlock Text="{DynamicResource LocCacheHit}" Foreground="{DynamicResource MutedBrush}" FontSize="13" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding ModelRangeCacheHit}" Style="{StaticResource ModelAmount}" Foreground="{DynamicResource GreenBrush}" />
                         </StackPanel>
-                        <StackPanel MinHeight="66" Margin="0,0,0,8">
-                            <TextBlock Text="{DynamicResource LocCostWithoutCaching}" Style="{StaticResource DataLabel}" ui:MetricHint.Text="{DynamicResource LocCostWithoutCachingHelp}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding ModelRangeCostWithoutCaching}" Style="{StaticResource MetricValue}" Foreground="{DynamicResource IndigoBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                        <StackPanel MinHeight="66" Margin="8,0,0,0">
+                            <TextBlock Text="{DynamicResource LocCostWithoutCaching}" Style="{StaticResource SecondaryLabel}" ui:MetricHint.Text="{DynamicResource LocCostWithoutCachingHelp}" FontSize="13" />
+                            <TextBlock Text="{Binding ModelRangeCostWithoutCaching}" Style="{StaticResource ModelAmount}" Foreground="{DynamicResource IndigoBrush}" />
                         </StackPanel>
                     </UniformGrid>
-                    <TextBlock x:Name="CacheSavingsRelationship" Foreground="{DynamicResource GreenBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0">
+                    <TextBlock x:Name="CacheSavingsRelationship" Foreground="{DynamicResource GreenBrush}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap">
                         <Run Text="{DynamicResource LocCacheSavings}" /><Run Text="{Binding ModelRangeCacheSavings, Mode=OneWay}" />
                     </TextBlock>
 
-                    <TextBlock Text="{Binding ModelPricingStatus}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    <TextBlock Text="{Binding ModelPricingStatus}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
                 </StackPanel>
             </Border>
 
-            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,14">
+            <Border Style="{StaticResource UsageCard}" Margin="0,0,0,10">
                 <StackPanel>
-                    <TextBlock Text="{DynamicResource LocModelRanking}" Style="{StaticResource SectionHeader}" />
+                    <TextBlock Text="{DynamicResource LocModelRanking}" Style="{StaticResource UsageHeading}" Margin="0,0,0,8" />
                     <ItemsControl ItemsSource="{Binding Models}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Grid Margin="0,0,0,13">
+                                <Grid Margin="0,0,0,9">
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
@@ -79,17 +95,17 @@
                                             <Ellipse Width="7" Height="7" Fill="{Binding Color}" VerticalAlignment="Top" Margin="0,5,0,0" />
                                             <StackPanel Grid.Column="1">
                                                 <Button Style="{StaticResource DataLink}" Command="{Binding OpenRequests}" MinHeight="24" HorizontalAlignment="Left" ToolTip="{Binding Model}">
-                                                    <TextBlock Text="{Binding Model}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Model}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                                 </Button>
-                                                <TextBlock Text="{Binding Cache}" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="0,3,0,0" />
+                                                <TextBlock Text="{Binding Cache}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" />
                                             </StackPanel>
                                         </Grid>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                            <TextBlock Text="{Binding Tokens}" FontWeight="SemiBold" />
-                                            <TextBlock Text="{Binding ShareText}" Foreground="{DynamicResource MutedBrush}" Margin="10,0,0,0" Width="34" TextAlignment="Right" />
+                                            <TextBlock Text="{Binding Tokens}" FontWeight="SemiBold" FontSize="14" />
+                                            <TextBlock Text="{Binding ShareText}" Foreground="{DynamicResource MutedBrush}" Margin="10,0,0,0" MinWidth="42" TextAlignment="Right" />
                                         </StackPanel>
                                     </Grid>
-                                    <ProgressBar Grid.Row="1" Style="{StaticResource FlatProgressBar}" Value="{Binding SharePercent, Mode=OneWay}" Maximum="100" Foreground="{Binding Color}" Margin="0,7,0,0" />
+                                    <ProgressBar Grid.Row="1" Height="4" Style="{StaticResource FlatProgressBar}" Value="{Binding SharePercent, Mode=OneWay}" Maximum="100" Foreground="{Binding Color}" Margin="0,5,0,0" />
                                 </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -101,9 +117,9 @@
                 </StackPanel>
             </Border>
 
-            <Border Style="{StaticResource GlassCard}" Margin="0,0,0,12">
+            <Border Style="{StaticResource UsageCard}" Margin="0,0,0,10">
                 <StackPanel>
-                    <TextBlock Text="{DynamicResource LocBreakdown}" Style="{StaticResource SectionHeader}" />
+                    <TextBlock Text="{DynamicResource LocBreakdown}" Style="{StaticResource UsageHeading}" Margin="0,0,0,8" />
                     <UniformGrid Columns="2">
                         <StackPanel Margin="0,2,6,5"><TextBlock Text="{DynamicResource LocPlainInput}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding ModelTokenComposition.ReportedUncachedInput, StringFormat={}{0:N0}, TargetNullValue=—, FallbackValue=—}" FontSize="15" /></StackPanel>
@@ -117,28 +133,42 @@
                 </StackPanel>
             </Border>
 
-            <Border Style="{StaticResource GlassCard}">
-                <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="220" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                    <controls:ModelDonutChart Width="205" Height="205" ItemsSource="{Binding Models}" TotalText="{Binding LocalModelRangeTokens}"
-                                              Track="{DynamicResource ProgressTrackBrush}" />
-                    <StackPanel Grid.Column="1" Margin="20,4,0,0">
-                        <TextBlock Text="{DynamicResource LocUsageComposition}" Style="{StaticResource SectionHeader}" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding ModelRangeLabel}" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="0,-5,0,11" />
+            <Border Style="{StaticResource UsageCard}">
+                <controls:ResponsiveColumns x:Name="ModelComposition" Breakpoint="540" FirstShare="0.36" Gap="16">
+                    <controls:ModelDonutChart ItemsSource="{Binding Models}" TotalText="{Binding LocalModelRangeTokens}"
+                                              Track="{DynamicResource ProgressTrackBrush}">
+                        <controls:ModelDonutChart.Style>
+                            <Style TargetType="controls:ModelDonutChart">
+                                <Setter Property="MaxWidth" Value="180" />
+                                <Setter Property="Height" Value="180" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsStacked, ElementName=ModelComposition}" Value="True">
+                                        <Setter Property="MaxWidth" Value="138" />
+                                        <Setter Property="Height" Value="138" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </controls:ModelDonutChart.Style>
+                    </controls:ModelDonutChart>
+                    <StackPanel VerticalAlignment="Center">
+                        <WrapPanel Margin="0,0,0,8">
+                            <TextBlock Text="{DynamicResource LocUsageComposition}" Style="{StaticResource UsageHeading}" TextWrapping="Wrap" Margin="0,0,12,0" />
+                            <TextBlock Text="{Binding ModelRangeLabel}" Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" />
+                        </WrapPanel>
                         <ItemsControl ItemsSource="{Binding Models}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Grid Height="27">
+                                    <Grid MinHeight="27">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="16" /><ColumnDefinition Width="*" /><ColumnDefinition Width="44" /></Grid.ColumnDefinitions>
                                         <Ellipse Width="8" Height="8" Fill="{Binding Color}" HorizontalAlignment="Left" VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="1" Text="{Binding Model}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="11" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Model}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13" />
                                         <TextBlock Grid.Column="2" Text="{Binding ShareText}" HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" />
                                     </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </StackPanel>
-                </Grid>
+                </controls:ResponsiveColumns>
             </Border>
         </StackPanel>
     </ScrollViewer>

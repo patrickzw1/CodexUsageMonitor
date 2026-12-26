@@ -30,18 +30,21 @@
                 <Grid.RowDefinitions><RowDefinition Height="36" /><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                 <Border Grid.RowSpan="3" Background="{DynamicResource ChromeBrush}" />
                 <Grid Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
-                    <Path Margin="20,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Data="M0,0 L5,5 0,10 M7,0 L12,5 7,10"
-                          Stroke="{DynamicResource InkBrush}" StrokeThickness="1.8" />
+                    <Grid Width="20" Height="20" IsHitTestVisible="False">
+                        <Ellipse Stroke="{DynamicResource IndigoTrackBrush}" StrokeThickness="2.4" Margin="1" />
+                        <Path Data="M10,2.2 A7.8,7.8 0 1 1 2.2,10 M10,10 L13,7" Stroke="{DynamicResource IndigoBrush}"
+                              StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                    </Grid>
                 </Grid>
                 <Border Grid.Column="1" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource LineBrush}">
-                <Grid Margin="24,0,6,0" Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <Grid Margin="20,0,6,0" Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
                     <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                     <StackPanel x:Name="TitleIdentityPanel" Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="{DynamicResource LocAppTitle}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                     <StackPanel x:Name="HeaderActions" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse ui:MetricHint.Text="{Binding SyncText}" Focusable="True" KeyboardNavigation.IsTabStop="True" x:Name="SyncStatusDot" Width="5" Height="5" Fill="{Binding SyncStatusBrush}" Margin="0,0,4,0" />
-                        <TextBlock x:Name="SyncStatusText" Text="{Binding SyncText}" Foreground="{DynamicResource MutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,5,0" TextTrimming="CharacterEllipsis" />
+                        <Ellipse ui:MetricHint.Text="{Binding SyncText}" Focusable="True" KeyboardNavigation.IsTabStop="True" x:Name="SyncStatusDot" Width="6" Height="6" Fill="{Binding SyncStatusBrush}" Margin="0,0,6,0" />
+                        <TextBlock x:Name="SyncStatusText" Text="{Binding SyncText}" Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" TextTrimming="CharacterEllipsis" />
                         <Grid x:Name="UpdateEntryHost"
                               Width="88"
                               Height="30"
@@ -59,7 +62,9 @@
                                     AutomationProperties.Name="{DynamicResource LocUpdateNow}" />
                         </Grid>
                         <Button x:Name="RefreshButton" Style="{StaticResource IconButton}" Command="{Binding RefreshCommand}" ToolTip="{DynamicResource LocRefreshTooltip}" AutomationProperties.Name="{DynamicResource LocRefreshTooltip}">
-                            <TextBlock Text="&#xF194;" FontFamily="{StaticResource FluentIconFont}" FontSize="15" />
+                            <Path Width="16" Height="16" Data="M13.3,5.4 A5.9,5.9 0 1 0 13.8,9.3 M13.3,1.5 V5.4 H9.4"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                         </Button>
                         <Button x:Name="MinimizeButton" Style="{StaticResource IconButton}" Click="MinimizeButton_Click" ToolTip="{DynamicResource LocMinimizeTooltip}" AutomationProperties.Name="{DynamicResource LocMinimizeTooltip}">
                             <Path Data="M0,5 L10,5" Stroke="{DynamicResource InkBrush}" StrokeThickness="1" />
@@ -73,30 +78,52 @@
                     </StackPanel>
                 </Grid>
                 </Border>
-                <StackPanel Grid.Row="1" Margin="0,14,0,0">
+                <StackPanel Grid.Row="1" Margin="0,12,0,0">
+                    <StackPanel.Resources>
+                        <Style TargetType="Path">
+                            <Setter Property="HorizontalAlignment" Value="Center" />
+                            <Setter Property="Width" Value="20" />
+                            <Setter Property="Height" Value="18" />
+                            <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+                            <Setter Property="StrokeThickness" Value="1.6" />
+                            <Setter Property="StrokeStartLineCap" Value="Round" />
+                            <Setter Property="StrokeEndLineCap" Value="Round" />
+                            <Setter Property="StrokeLineJoin" Value="Round" />
+                        </Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+                            <Setter Property="Margin" Value="0,5,0,0" />
+                            <Setter Property="TextAlignment" Value="Center" />
+                            <Setter Property="TextWrapping" Value="Wrap" />
+                        </Style>
+                    </StackPanel.Resources>
                     <ToggleButton Style="{StaticResource RailTab}" IsChecked="{Binding IsOverviewSectionActive, Mode=OneWay}" Command="{Binding ShowOverviewCommand}" AutomationProperties.Name="{DynamicResource LocOverview}" ToolTip="{DynamicResource LocOverview}">
-                        <StackPanel MinWidth="48">
-                            <Path HorizontalAlignment="Left" Data="M1,16 L1,9 M7,16 L7,4 M13,16 L13,0" Stretch="Uniform" Width="19" Height="17" Stroke="{DynamicResource InkBrush}" StrokeThickness="1.4" />
-                            <TextBlock Text="{DynamicResource LocOverview}" Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" TextAlignment="Left" />
+                        <StackPanel>
+                            <Path Data="M3,16 V10 M10,16 V6 M17,16 V2" />
+                            <TextBlock Text="{DynamicResource LocOverview}" />
                         </StackPanel>
                     </ToggleButton>
                     <ToggleButton Style="{StaticResource RailTab}" IsChecked="{Binding IsRequestsVisible, Mode=OneWay}" Command="{Binding ShowRequestsCommand}" AutomationProperties.Name="{DynamicResource LocRequestsNav}" ToolTip="{DynamicResource LocRequestsNav}">
-                        <StackPanel MinWidth="48">
-                            <Path HorizontalAlignment="Left" Data="M0,2 L2,2 M5,2 L18,2 M0,8 L2,8 M5,8 L18,8 M0,14 L2,14 M5,14 L18,14" Stretch="Uniform" Width="19" Height="17" Stroke="{DynamicResource InkBrush}" StrokeThickness="1.4" />
-                            <TextBlock Text="{DynamicResource LocRequestsNav}" Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" TextAlignment="Left" />
+                        <StackPanel>
+                            <Path Data="M2,3 H3 M7,3 H18 M2,9 H3 M7,9 H18 M2,15 H3 M7,15 H18" />
+                            <TextBlock Text="{DynamicResource LocRequestsNav}" />
                         </StackPanel>
                     </ToggleButton>
                     <ToggleButton Style="{StaticResource RailTab}" IsChecked="{Binding IsAnalysisSectionActive, Mode=OneWay}" Command="{Binding ShowAnalysisCommand}" AutomationProperties.Name="{DynamicResource LocAnalysis}" ToolTip="{DynamicResource LocAnalysis}">
-                        <StackPanel MinWidth="48">
-                            <Path HorizontalAlignment="Left" Data="M0,13 L6,6 11,10 18,2" Stretch="Uniform" Width="19" Height="17" Stroke="{DynamicResource InkBrush}" StrokeThickness="1.4" />
-                            <TextBlock Text="{DynamicResource LocAnalysis}" Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" TextAlignment="Left" />
+                        <StackPanel>
+                            <Path Data="M2,14 L8,7 12,11 18,4 M13,4 H18 V9" />
+                            <TextBlock Text="{DynamicResource LocAnalysis}" />
                         </StackPanel>
                     </ToggleButton>
                 </StackPanel>
-                <Button x:Name="SettingsButton" Grid.Row="2" Style="{StaticResource ButtonTertiary}" Margin="5,0,5,4" Click="SettingsButton_Click"
+                <Button x:Name="SettingsButton" Grid.Row="2" Style="{StaticResource ButtonTertiary}" Margin="4,0,4,4" Click="SettingsButton_Click"
                         ToolTip="{DynamicResource LocSettings}" AutomationProperties.Name="{DynamicResource LocSettings}">
-                    <StackPanel><TextBlock Text="&#xF6AA;" FontFamily="{StaticResource FluentIconFont}" FontSize="17" HorizontalAlignment="Center" />
-                        <TextBlock Text="{DynamicResource LocSettings}" FontSize="12" TextAlignment="Center" /></StackPanel>
+                    <StackPanel>
+                        <TextBlock Text="&#xF6AA;" FontFamily="{StaticResource FluentIconFont}" FontSize="17" HorizontalAlignment="Center"
+                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                        <TextBlock Text="{DynamicResource LocSettings}" FontSize="12" TextAlignment="Center" Margin="0,1,0,0"
+                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                    </StackPanel>
                 </Button>
                 <Grid Grid.Row="1" Grid.Column="1">
                     <ScrollViewer x:Name="OverviewScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding IsOverviewSectionActive, Converter={StaticResource BoolToVisibility}}">
@@ -109,8 +136,8 @@
                     <views:HistoryView x:Name="HistoryPage" Visibility="{Binding IsHistoryVisible, Converter={StaticResource BoolToVisibility}}" />
                     <views:ModelsView x:Name="ModelsPage" Visibility="{Binding IsModelsVisible, Converter={StaticResource BoolToVisibility}}" />
                 </Grid>
-                <Border Grid.Row="2" Grid.Column="1" Background="{DynamicResource SurfaceBrush}">
-                    <Grid Margin="12,3,12,5">
+                <Border Grid.Row="2" Grid.Column="1" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
+                    <Grid Margin="20,3,16,5">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -119,7 +146,7 @@
                             <TextBlock x:Name="CurrentVersionText"
                                        Text="{Binding AppVersionText}"
                                        Foreground="{DynamicResource MutedBrush}"
-                                       FontSize="10.5"
+                                       FontSize="11"
                                        VerticalAlignment="Center"
                                        Margin="0,0,10,0"
                                        ToolTip="{DynamicResource LocCurrentVersion}" />

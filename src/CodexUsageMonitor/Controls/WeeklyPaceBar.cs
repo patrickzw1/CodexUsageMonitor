@@ -58,10 +58,21 @@ public sealed class WeeklyPaceBar : FrameworkElement
     public Brush Consumed { get => (Brush)GetValue(ConsumedProperty); set => SetValue(ConsumedProperty, value); }
     public Brush Divider { get => (Brush)GetValue(DividerProperty); set => SetValue(DividerProperty, value); }
     public Brush Marker { get => (Brush)GetValue(MarkerProperty); set => SetValue(MarkerProperty, value); }
+    public bool Compact { get; set; }
 
     protected override void OnRender(DrawingContext drawingContext)
     {
         base.OnRender(drawingContext);
+        if (Compact)
+        {
+            var track = new Rect(0, ActualHeight / 2 - 2, ActualWidth, 4);
+            drawingContext.DrawRoundedRectangle(Track, null, track, 2, 2);
+            drawingContext.DrawRoundedRectangle(Consumed, null,
+                new Rect(0, track.Top, ActualWidth * UsedPercent / 100, track.Height), 2, 2);
+            var x = ActualWidth * ElapsedPercent / 100;
+            drawingContext.DrawLine(new Pen(Marker, 2), new Point(x, 0), new Point(x, ActualHeight));
+            return;
+        }
         var barRect = new Rect(0, 12, ActualWidth, Math.Max(10, ActualHeight - 24));
         drawingContext.DrawRoundedRectangle(Track, null, barRect, 5, 5);
 

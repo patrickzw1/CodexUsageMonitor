@@ -5,6 +5,26 @@ namespace CodexUsageMonitor.ViewModels;
 
 public enum ForecastTone { Neutral, Safe, Warning, Critical }
 
+public sealed record TrayWeeklyQuota(int Remaining, string Detail)
+{
+    public string Text => Remaining < 0 ? "—" : $"{Remaining}%";
+    public ForecastTone Tone => Controls.QuotaRing.ToneFor(Remaining);
+
+    public static TrayWeeklyQuota Create(DashboardSnapshot? snapshot, bool english, DateTimeOffset now)
+    {
+        var week = snapshot?.Quota?.General?.Weekly;
+        var reset = week?.ResetsAt?.ToLocalTime();
+        var expired = reset <= now;
+        var cached = snapshot?.Freshness is { IsGeneralWeeklyQuotaStale: true } or { IsGeneralQuotaStale: true };
+        var remaining = !expired && week?.UsedPercent is >= 0 and <= 100 ? 100 - week.UsedPercent.Value : -1;
+        var detail = reset is null ? (english ? "Reset —" : "重置 —")
+            : english ? $"{(expired ? "Reset" : "Resets")} {reset:M/d HH:mm}" : $"{reset:M/d HH:mm} 重置";
+        if (cached) detail += english ? " · Cached" : " · 缓存";
+        if (expired) detail += english ? " · Expired" : " · 已过期";
+        return new(remaining, detail);
+    }
+}
+
 public sealed record OverviewForecast
 {
     public int Remaining { get; private init; } = -1;
@@ -25,6 +45,10 @@ public sealed record OverviewForecast
     public bool HasEnd => EndDate.Length > 0;
     public double Fraction { get; private init; } = 1;
     public double ElapsedFraction { get; private init; }
+    public double ElapsedPercent => ElapsedFraction * 100;
+    public string TimeProgress { get; private init; } = "";
+    public string ComparisonHelp { get; private init; } = "";
+    public bool HasComparison => TimeProgress.Length != 0;
     public double EndFraction => ElapsedFraction + (1 - ElapsedFraction) * Fraction;
     public bool ShowResetFallback { get; private init; } = true;
 
@@ -70,6 +94,20 @@ public sealed record OverviewForecast
         result = result with { ElapsedFraction = elapsed / duration, Elapsed = english
             ? $"{elapsed.TotalDays:0.#} / {duration.TotalDays:0.#} days"
             : $"已过 {elapsed.TotalDays:0.#} 天 / 共 {duration.TotalDays:0.#} 天" };
+        if (week.UsedPercent is >= 0 and <= 100)
+        {
+            var difference = Math.Round(week.UsedPercent.Value - result.ElapsedPercent, 1);
+            var amount = Math.Abs(difference);
+            var comparison = english
+                ? difference == 0 ? "Usage matches time elapsed"
+                    : $"Usage is {amount:0.#} percentage {(amount == 1 ? "point" : "points")} {(difference > 0 ? "ahead of" : "behind")} time elapsed"
+                : difference == 0 ? "用量与时间进度一致" : $"用量比时间进度{(difference > 0 ? "快" : "慢")} {amount:0.#} 个百分点";
+            result = result with
+            {
+                TimeProgress = english ? $"Time {result.ElapsedPercent:0}%" : $"时间 {result.ElapsedPercent:0}%",
+                ComparisonHelp = comparison + (english ? ". Purple shows usage. The line marks elapsed time." : "。淡紫色表示已用额度，竖线表示时间进度。")
+            };
+        }
         if (remaining < 0) return result;
         result = result with { Budget = Rate(remaining / left.TotalDays) };
         if (remaining == 0)

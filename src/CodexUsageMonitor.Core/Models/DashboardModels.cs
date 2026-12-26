@@ -157,7 +157,7 @@ public sealed record RequestTotals(long Count, long? Output, long KnownOutputCou
     decimal? Cost, long PricedCount);
 public sealed record RequestFilterOptions(IReadOnlyList<string> SessionCodes, IReadOnlyList<string> Models, bool HasUnlinked);
 
-public enum NameReadStatus { Complete, NoTitles, Unavailable, TimedOut, Truncated, Failed }
+public enum NameReadStatus { Complete, NoTitles, Unavailable, TimedOut, Truncated, Failed, UpdateRequired, NoVisibleThreads }
 public sealed record SessionNameLookup(IReadOnlyDictionary<string, string> Names, NameReadStatus Status = NameReadStatus.Complete)
 {
     public static SessionNameLookup Unavailable => new(new Dictionary<string, string>(), NameReadStatus.Unavailable);
